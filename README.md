@@ -1,0 +1,77 @@
+# Twinfile
+
+Správce souborů se dvěma panely po vzoru Total Commanderu a Průzkumníka. Je napsaný v C# (.NET 10) s UI v Avalonii 12.
+
+## Co umí
+
+- **Dvě rozložení:** Commander (dva panely) a Explorer, přepínají se `Ctrl+L`. K tomu záložky a boční panel.
+- **Archivy jako složky:** ZIP, JAR, NUPKG, TAR, TAR.GZ, TGZ, 7Z a RAR.
+- **Vzdálená úložiště:** SFTP, SMB a S3.
+- **Porovnání složek:** podle obsahu i data, s hromadným kopírováním a mazáním rozdílů.
+- **Porovnání souborů:** po řádcích, volitelně bez ohledu na mezery.
+- **Prohlížeč velkých souborů:** text i šestnáctkové zobrazení, volba kódování, hledání.
+- **Hledání souborů:** podle názvu i obsahu.
+- **Git a štítky:** stav souborů v repozitáři a barevné štítky.
+- **Příkazová řádka a terminál** přímo v okně.
+- **Nastavení:** čeština a angličtina, 6 barevných motivů, vlastní program pro úpravy a vlastní zkratky.
+
+## Spuštění
+
+Je potřeba [.NET 10 SDK](https://dotnet.microsoft.com/download).
+
+```powershell
+git clone https://github.com/mklouda4/Twinfile.git
+cd Twinfile
+dotnet run --project src/Twinfile
+```
+
+Jako parametr jde předat složku, která se má otevřít:
+
+```powershell
+dotnet run --project src/Twinfile -- D:\PersonalProjects
+```
+
+## Sestavení pro Windows
+
+```powershell
+dotnet publish src/Twinfile -c Release -r win-x64 --self-contained -o publish
+```
+
+Ve složce `publish` pak spusť `Twinfile.exe`. Na cílovém počítači nemusí být nainstalovaný .NET.
+
+## Výchozí zkratky
+
+| Zkratka | Akce |
+|---|---|
+| `F2` | Přejmenovat |
+| `F3` / `F4` | Zobrazit / upravit |
+| `F5` / `F6` | Kopírovat / přesunout |
+| `F7` / `F8` | Nová složka / smazat |
+| `F9` | Terminál |
+| `Alt+F5` | Sbalit do ZIP |
+| `Alt+F7` | Hledat soubory |
+| `Ctrl+D` / `Ctrl+Shift+D` | Porovnat složky / soubory |
+| `Ctrl+N` | Připojit server |
+| `Ctrl+S` | Filtrovat seznam |
+| `Ctrl+T` / `Ctrl+W` | Nová / zavřít záložku |
+| `Ctrl+L` | Přepnout rozložení |
+| `Ctrl+B` | Boční panel |
+| `Ctrl+H` | Skryté soubory |
+| `Ctrl+,` | Nastavení |
+
+Zkratky jdou změnit v Nastavení.
+
+## Struktura
+
+| Složka | Obsah |
+|---|---|
+| `src/Twinfile.Core` | souborové systémy, kopírování, porovnání, hledání, Git, štítky, překlady |
+| `src/Twinfile` | okna, ovládací prvky a view modely |
+
+Nastavení a štítky se ukládají do `%APPDATA%\Twinfile`. Hesla k serverům jdou uložit jen na Windows a šifrují se pro aktuální účet (DPAPI).
+
+České texty jsou přímo v kódu (`L.T("…")`, v XAML `{s:T '…'}`), anglický překlad je v `src/Twinfile.Core/Languages/en.json`.
+
+## Stav
+
+Verze 0.7.0. Zdrojový kód byl 26. 12. 2026 obnoven dekompilací z publishe, protože původní repozitář se ztratil. Proto v něm chybí komentáře a testy, některé lokální proměnné mají generické názvy a build hlásí varování na nullable typy.
