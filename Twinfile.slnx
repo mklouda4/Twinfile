@@ -3,4 +3,7 @@
     <Project Path="src/Twinfile.Core/Twinfile.Core.csproj" />
     <Project Path="src/Twinfile/Twinfile.csproj" />
   </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Twinfile.App.Tests/Twinfile.App.Tests.csproj" />
+  </Folder>
 </Solution>

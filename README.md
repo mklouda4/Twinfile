@@ -15,6 +15,7 @@ Správce souborů se dvěma panely po vzoru Total Commanderu a Průzkumníka. Je
 - **Hledání souborů:** podle názvu i obsahu.
 - **Git a štítky:** stav souborů v repozitáři a barevné štítky.
 - **Příkazová řádka a terminál** přímo v okně.
+- **Náhrada Průzkumníka:** složky, disky a `Win+E` se můžou otevírat v Twinfile, [návod](docs/windows.md).
 - **Nastavení:** čeština a angličtina, 6 barevných motivů, vlastní program pro úpravy a vlastní zkratky.
 
 ## Ukázky
@@ -45,7 +46,7 @@ cd Twinfile
 dotnet run --project src/Twinfile
 ```
 
-Jako parametr jde předat složku, která se má otevřít:
+Jako parametr jde předat složku. Když už Twinfile běží, otevře se v něm jako nová záložka:
 
 ```powershell
 dotnet run --project src/Twinfile -- D:\PersonalProjects
@@ -87,6 +88,7 @@ Zkratky jdou změnit v Nastavení.
 |---|---|
 | `src/Twinfile.Core` | souborové systémy, kopírování, porovnání, hledání, Git, štítky, překlady |
 | `src/Twinfile` | okna, ovládací prvky a view modely |
+| `tests/Twinfile.App.Tests` | testy, spouští se `dotnet test` |
 
 Nastavení a štítky se ukládají do `%APPDATA%\Twinfile`. Hesla k serverům jdou uložit jen na Windows a šifrují se pro aktuální účet (DPAPI).
 
@@ -99,4 +101,4 @@ Nastavení a štítky se ukládají do `%APPDATA%\Twinfile`. Hesla k serverům j
 
 ## Stav
 
-Verze 0.7.0. Zdrojový kód byl 26. 12. 2026 obnoven dekompilací z publishe, protože původní repozitář se ztratil. Proto v něm chybí komentáře a testy, některé lokální proměnné mají generické názvy a build hlásí varování na nullable typy.
+Verze 0.8.0. Zdrojový kód verze 0.7.0 byl 26. 12. 2026 obnoven dekompilací z publishe, protože původní repozitář se ztratil. Proto v něm chybí komentáře a větší část testů, některé lokální proměnné mají generické názvy a build hlásí varování na nullable typy.

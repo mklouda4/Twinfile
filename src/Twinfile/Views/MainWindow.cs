@@ -52,6 +52,10 @@ public partial class MainWindow : Window
 
 	private PanelView _active;
 
+	private readonly List<string> _outside = new List<string>();
+
+	private bool _restored;
+
 	private bool _closeAnyway;
 
 	private readonly List<DriveHeader> _drives = new List<DriveHeader>();
@@ -291,11 +295,17 @@ public partial class MainWindow : Window
 		Opened += async (object? _, EventArgs _) =>
 		{
 			Task[] buffer = new Task[2];
-			buffer[0] = mainWindow.Left.Vm.RestoreAsync((startPath == null) ? state.Settings.LeftTabs : new List<string>(1) { startPath });
+			buffer[0] = mainWindow.Left.Vm.RestoreAsync(state.Settings.LeftTabs);
 			buffer[1] = mainWindow.Right.Vm.RestoreAsync(state.Settings.RightTabs);
 			await Task.WhenAll(buffer);
 			mainWindow.BuildTree();
 			mainWindow.Left.List.Focus();
+			mainWindow._restored = true;
+			if (startPath != null)
+			{
+				mainWindow._outside.Insert(0, startPath);
+			}
+			await mainWindow.OpenWaitingAsync();
 		};
 		Closing += async (object? _, WindowClosingEventArgs e) =>
 		{
@@ -322,6 +332,33 @@ public partial class MainWindow : Window
 				state.Save();
 			}
 		};
+	}
+
+	/// <summary>Volá další spuštění aplikace: ukáže okno a složku otevře v nové záložce aktivního panelu.</summary>
+	public async void OpenFromOutside(string? path)
+	{
+		if (WindowState == WindowState.Minimized)
+		{
+			WindowState = WindowState.Normal;
+		}
+		base.Activate();
+		if (path != null)
+		{
+			_outside.Add(path);
+			await OpenWaitingAsync();
+		}
+	}
+
+	private async Task OpenWaitingAsync()
+	{
+		// Před obnovením záložek se jen sbírá, jinak by se nová záložka ztratila pod obnovenou.
+		while (_restored && _outside.Count > 0)
+		{
+			string path = _outside[0];
+			_outside.RemoveAt(0);
+			await _active.Vm.ShowAsync(path);
+			_active.List.Focus();
+		}
 	}
 
 	private void Activate(PanelView panel)

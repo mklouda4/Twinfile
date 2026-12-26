@@ -34,6 +34,8 @@ public partial class SettingsWindow : Window
 
 	private readonly Dictionary<string, string> _shortcuts;
 
+	private readonly ExplorerReplacement? _explorer = ExplorerReplacement.ForCurrentApp();
+
 	private string _theme;
 
 	private bool _saved;
@@ -94,6 +96,8 @@ public partial class SettingsWindow : Window
 		ViewerText.Text = s.Viewer;
 		EditorText.Text = s.Editor;
 		EditorText.PlaceholderText = (OperatingSystem.IsWindows() ? L.T("Poznámkový blok") : L.T("Výchozí program v systému"));
+		ExplorerPart.IsVisible = _explorer != null;
+		ExplorerBox.IsChecked = _explorer?.IsEnabled == true;
 		ConfirmCopyBox.IsChecked = s.ConfirmCopy;
 		ConfirmRecycleBox.IsChecked = s.ConfirmRecycle;
 		SchemeBox.ItemsSource = TerminalScheme.All.Select((TerminalScheme t) => L.T(t.Name)).ToList();
@@ -454,6 +458,10 @@ public partial class SettingsWindow : Window
 			Fail(L.F($"Program {text} neexistuje."));
 			return;
 		}
+		if (!SaveExplorer())
+		{
+			return;
+		}
 		Settings settings = _state.Settings;
 		settings.Language = ((LanguageBox.SelectedIndex <= 0) ? "" : L.Available[LanguageBox.SelectedIndex - 1].Code);
 		settings.Theme = _theme;
@@ -483,6 +491,33 @@ public partial class SettingsWindow : Window
 		_state.Save();
 		L.Use(settings.Language);
 		Close(true);
+	}
+
+	private bool SaveExplorer()
+	{
+		bool wanted = ExplorerBox.IsChecked == true;
+		if (_explorer == null || _explorer.IsEnabled == wanted)
+		{
+			return true;
+		}
+		try
+		{
+			if (wanted)
+			{
+				_explorer.Enable();
+			}
+			else
+			{
+				_explorer.Disable();
+			}
+			ExplorerReplacement.NotifyShell();
+			return true;
+		}
+		catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException)
+		{
+			Fail(L.F($"Výchozí správce souborů se nepovedlo změnit: {ex.Message}"));
+			return false;
+		}
 	}
 
 	private void Fail(string message)

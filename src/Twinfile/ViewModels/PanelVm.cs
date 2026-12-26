@@ -61,6 +61,21 @@ public sealed partial class PanelVm(AppState state) : ObservableObject
 		await tabVm.ReloadAsync();
 	}
 
+	/// <summary>Přepne na záložku s danou složkou, nebo ji otevře v nové.</summary>
+	public async Task ShowAsync(string path)
+	{
+		StringComparison comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+		string wanted = Path.TrimEndingDirectorySeparator(path);
+		TabVm? open = Tabs.FirstOrDefault((TabVm t) => t.FileSystem is LocalFileSystem && Path.TrimEndingDirectorySeparator(t.Location.Path).Equals(wanted, comparison));
+		if (open != null)
+		{
+			Tab = open;
+			await open.ReloadAsync();
+			return;
+		}
+		await AddTabAsync(new Place(new Location(LocalFileSystem.Instance, path)));
+	}
+
 	public void CloseTab(TabVm tab)
 	{
 		if (Tabs.Count != 1)

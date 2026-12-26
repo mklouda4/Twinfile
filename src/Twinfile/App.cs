@@ -19,6 +19,7 @@ using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Media.Immutable;
 using Avalonia.Styling;
+using Avalonia.Threading;
 using Avalonia.Themes.Fluent;
 using Twinfile.App.Services;
 using Twinfile.App.Views;
@@ -39,24 +40,33 @@ public partial class App : Application
 		{
 			JsonStore.ImportFrom(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(JsonStore.DataDirectory), "MjFiles"), JsonStore.DataDirectory);
 			AppState state = new AppState(JsonStore.DataDirectory);
-			AppState state2 = state;
-			string[] args = classicDesktopStyleApplicationLifetime.Args;
-			object startPath;
-			if (args != null && args.Length >= 1)
+			MainWindow window = new MainWindow(state, Program.StartPath);
+			classicDesktopStyleApplicationLifetime.MainWindow = window;
+			window.Opened += (object? _, EventArgs _) =>
 			{
-				string text = args[0];
-				startPath = text;
-			}
-			else
-			{
-				startPath = null;
-			}
-			classicDesktopStyleApplicationLifetime.MainWindow = new MainWindow(state2, (string?)startPath);
+				Program.Instance?.Listen((string? path) => Dispatcher.UIThread.Post(() => window.OpenFromOutside(path)));
+			};
+			RepairExplorerReplacement();
 			classicDesktopStyleApplicationLifetime.Exit += (object? _, ControlledApplicationLifetimeExitEventArgs _) =>
 			{
 				state.CleanTemp();
 			};
 		}
 		base.OnFrameworkInitializationCompleted();
+	}
+
+	private static void RepairExplorerReplacement()
+	{
+		try
+		{
+			if (ExplorerReplacement.ForCurrentApp()?.Repair() == true)
+			{
+				ExplorerReplacement.NotifyShell();
+			}
+		}
+		catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or System.IO.IOException)
+		{
+			// Aplikace má naběhnout i se zamčeným registrem.
+		}
 	}
 }

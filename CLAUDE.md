@@ -5,7 +5,7 @@ S uživatelem komunikuj česky.
 
 ## Původ kódu
 Zdrojáky byly 26. 12. 2026 obnoveny dekompilací z publishe `Twinfile-win-x64.zip` (verze 0.7.0), protože původní repozitář se ztratil.
-- Chybí původní komentáře, historie Gitu a testovací projekt `Twinfile.App.Tests`.
+- Chybí původní komentáře, historie Gitu a původní testy (`tests/Twinfile.App.Tests` je nový).
 - Lokální proměnné mají místy generické názvy (`text2`, `num3`) a kód místy obsahuje `goto`. Při úpravách je postupně přejmenovávej a zjednodušuj.
 - `.axaml` soubory jsou zrekonstruované ze zkompilovaného XAML.
 - Build hlásí hodně varování na nullable typy; pocházejí z dekompilace.
@@ -17,8 +17,12 @@ Zdrojáky byly 26. 12. 2026 obnoveny dekompilací z publishe `Twinfile-win-x64.z
 
 Texty v UI jsou česky přímo v kódu (`L.T("…")`, v XAML `{s:T '…'}`), anglický překlad je v `src/Twinfile.Core/Languages/en.json`.
 
+- Aplikace běží jen jednou (`SingleInstance`), další spuštění předá složku přes pojmenovanou rouru.
+- `ExplorerReplacement` zapisuje do registru jen přes `IRegistryValues`, ať jde testovat bez Windows. Na Windows zatím neověřeno.
+
 ## Příkazy
     dotnet build
+    dotnet test
     dotnet run --project src/Twinfile
     dotnet publish src/Twinfile -c Release -r win-x64 --self-contained
 
