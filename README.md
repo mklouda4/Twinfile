@@ -2,6 +2,8 @@
 
 Správce souborů se dvěma panely po vzoru Total Commanderu a Průzkumníka. Je napsaný v C# (.NET 10) s UI v Avalonii 12.
 
+![Rozložení Commander se dvěma panely](docs/obrazky/commander.png)
+
 ## Co umí
 
 - **Dvě rozložení:** Commander (dva panely) a Explorer, přepínají se `Ctrl+L`. K tomu záložky a boční panel.
@@ -14,6 +16,24 @@ Správce souborů se dvěma panely po vzoru Total Commanderu a Průzkumníka. Je
 - **Git a štítky:** stav souborů v repozitáři a barevné štítky.
 - **Příkazová řádka a terminál** přímo v okně.
 - **Nastavení:** čeština a angličtina, 6 barevných motivů, vlastní program pro úpravy a vlastní zkratky.
+
+## Ukázky
+
+**Porovnání složek**
+
+![Porovnání složek](docs/obrazky/porovnani-slozek.png)
+
+**Porovnání souborů**
+
+![Porovnání souborů](docs/obrazky/porovnani-souboru.png)
+
+**Rozložení Explorer v tmavém motivu**
+
+![Rozložení Explorer v tmavém motivu](docs/obrazky/explorer-tmavy.png)
+
+**Terminál v okně**
+
+![Terminál](docs/obrazky/terminal.png)
 
 ## Spuštění
 
