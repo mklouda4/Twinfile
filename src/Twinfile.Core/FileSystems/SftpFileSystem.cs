@@ -42,44 +42,13 @@ public sealed class SftpFileSystem : IFileSystem, IAsyncDisposable
 
 	public static async Task<SftpFileSystem> ConnectAsync(SftpOptions options, string displayName, CancellationToken ct = default(CancellationToken))
 	{
-		List<AuthenticationMethod> list = new List<AuthenticationMethod>();
-		if (!string.IsNullOrEmpty(options.PrivateKeyPath))
-		{
-			PrivateKeyFile privateKeyFile = (string.IsNullOrEmpty(options.Password) ? new PrivateKeyFile(options.PrivateKeyPath) : new PrivateKeyFile(options.PrivateKeyPath, options.Password));
-			list.Add(new PrivateKeyAuthenticationMethod(options.User, privateKeyFile));
-		}
-		else
-		{
-			list.Add(new PasswordAuthenticationMethod(options.User, options.Password ?? ""));
-		}
-		SftpClient client = new SftpClient(new ConnectionInfo(options.Host, options.Port, options.User, list.ToArray())
-		{
-			Timeout = TimeSpan.FromSeconds(15L)
-		})
-		{
-			KeepAliveInterval = TimeSpan.FromSeconds(30L)
-		};
-		string seen = null;
-		client.HostKeyReceived += (object? _, HostKeyEventArgs e) =>
-		{
-			seen = e.FingerPrintSHA256;
-			e.CanTrust = seen == options.KnownFingerprint;
-		};
-		try
-		{
-			await client.ConnectAsync(ct);
-			return new SftpFileSystem(client, options, displayName);
-		}
-		catch (Exception) when (seen != null && seen != options.KnownFingerprint)
-		{
-			client.Dispose();
-			throw new UnknownHostKeyException(options.Host, seen, options.KnownFingerprint != null);
-		}
-		catch
-		{
-			client.Dispose();
-			throw;
-		}
+		return new SftpFileSystem(await SshConnection.ConnectAsync(options, (ConnectionInfo info) => new SftpClient(info), ct), options, displayName);
+	}
+
+	/// <summary>Otevře na stejném serveru shell se stejným přihlášením.</summary>
+	public Task<SshShell> OpenShellAsync(string directory, CancellationToken ct = default(CancellationToken))
+	{
+		return SshShell.OpenAsync(_options, (directory == Home) ? null : directory, ct);
 	}
 
 	public string Combine(string directory, string name)
@@ -201,6 +170,16 @@ public sealed class SftpFileSystem : IFileSystem, IAsyncDisposable
 			}
 			throw;
 		}
+	}
+
+	/// <summary>
+	/// Zapisuje přímo do souboru. Výměna přes dočasný soubor by změnila práva i vlastníka a z odkazu udělala běžný soubor.
+	/// </summary>
+	public async Task OverwriteAsync(string path, Stream content, CancellationToken ct = default(CancellationToken))
+	{
+		await EnsureConnectedAsync(ct);
+		await using SftpFileStream target = await _client.OpenAsync(path, FileMode.Create, FileAccess.Write, ct);
+		await content.CopyToAsync(target, 262144, ct);
 	}
 
 	public async Task CreateDirectoryAsync(string path, CancellationToken ct = default(CancellationToken))

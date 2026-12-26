@@ -8,13 +8,14 @@ Správce souborů se dvěma panely po vzoru Total Commanderu a Průzkumníka. Je
 
 - **Dvě rozložení:** Commander (dva panely) a Explorer, přepínají se `Ctrl+L`. K tomu záložky a boční panel.
 - **Archivy jako složky:** ZIP, JAR, NUPKG, TAR, TAR.GZ, TGZ, 7Z a RAR.
-- **Vzdálená úložiště:** SFTP, SMB a S3.
+- **Vzdálená úložiště:** SFTP, SMB a S3. `F4` otevře soubor ze serveru v editoru a po každém uložení ho nahraje zpět.
 - **Porovnání složek:** podle obsahu i data, s hromadným kopírováním a mazáním rozdílů.
 - **Porovnání souborů:** po řádcích, volitelně bez ohledu na mezery.
 - **Prohlížeč velkých souborů:** text i šestnáctkové zobrazení, volba kódování, hledání.
 - **Hledání souborů:** podle názvu i obsahu.
-- **Git a štítky:** stav souborů v repozitáři a barevné štítky.
-- **Příkazová řádka a terminál** přímo v okně.
+- **Git:** stav souborů v repozitáři. Kliknutí na větev dole nabídne přepnutí a založení větve, fetch, pull, push, odložení změn, commit s výběrem souborů a historii.
+- **Štítky:** barevné označení souborů.
+- **Příkazová řádka a terminál** přímo v okně, ve složce na SFTP i terminál na serveru.
 - **Náhrada Průzkumníka:** složky, disky a `Win+E` se můžou otevírat v Twinfile, [návod](docs/windows.md).
 - **Nastavení:** čeština a angličtina, 6 barevných motivů, vlastní program pro úpravy a vlastní zkratky.
 
@@ -55,10 +56,10 @@ dotnet run --project src/Twinfile -- D:\PersonalProjects
 ## Sestavení pro Windows
 
 ```powershell
-dotnet publish src/Twinfile -c Release -r win-x64 --self-contained -o publish
+./publish.ps1
 ```
 
-Ve složce `publish` pak spusť `Twinfile.exe`. Na cílovém počítači nemusí být nainstalovaný .NET.
+Ve složce `publish` vznikne jediný soubor `Twinfile.exe`. Parametr `-Thumbprint` ho zároveň podepíše, viz [docs/podpis.md](docs/podpis.md). Na cílovém počítači nemusí být nainstalovaný .NET.
 
 ## Výchozí zkratky
 
@@ -69,6 +70,7 @@ Ve složce `publish` pak spusť `Twinfile.exe`. Na cílovém počítači nemusí
 | `F5` / `F6` | Kopírovat / přesunout |
 | `F7` / `F8` | Nová složka / smazat |
 | `F9` | Terminál |
+| `Ctrl+Shift+G` | Git: větve, commit, odeslání |
 | `Alt+F5` | Sbalit do ZIP |
 | `Alt+F7` | Hledat soubory |
 | `Ctrl+D` / `Ctrl+Shift+D` | Porovnat složky / soubory |
@@ -102,4 +104,4 @@ Nastavení a štítky se ukládají do `%APPDATA%\Twinfile`. Hesla k serverům j
 
 ## Stav
 
-Verze 0.8.0. Zdrojový kód verze 0.7.0 byl 26. 12. 2026 obnoven dekompilací z publishe, protože původní repozitář se ztratil. Proto v něm chybí komentáře a větší část testů, některé lokální proměnné mají generické názvy a build hlásí varování na nullable typy.
+Verze 0.10.0. Zdrojový kód verze 0.7.0 byl 26. 12. 2026 obnoven dekompilací z publishe, protože původní repozitář se ztratil. Proto v něm chybí komentáře a větší část testů, některé lokální proměnné mají generické názvy a build hlásí varování na nullable typy.

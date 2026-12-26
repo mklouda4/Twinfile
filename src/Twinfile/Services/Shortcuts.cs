@@ -7,7 +7,7 @@ namespace Twinfile.App.Services;
 
 public sealed class Shortcuts(Settings settings)
 {
-	public static readonly IReadOnlyList<CommandInfo> All = new CommandInfo[49]
+	public static readonly IReadOnlyList<CommandInfo> All = new CommandInfo[]
 	{
 		new CommandInfo("rename", ShortcutScope.Main, L.N("Přejmenovat"), "F2"),
 		new CommandInfo("view", ShortcutScope.Main, L.N("Zobrazit"), "F3"),
@@ -40,6 +40,7 @@ public sealed class Shortcuts(Settings settings)
 		new CommandInfo("layout", ShortcutScope.Main, L.N("Přepnout rozložení"), "Ctrl+L"),
 		new CommandInfo("commandLine", ShortcutScope.Main, L.N("Příkazová řádka"), "Ctrl+G"),
 		new CommandInfo("insertName", ShortcutScope.Main, L.N("Vložit jméno do příkazové řádky"), "Ctrl+Enter"),
+		new CommandInfo("git", ShortcutScope.Main, L.N("Git"), "Ctrl+Shift+G"),
 		new CommandInfo("terminal", ShortcutScope.Main, L.N("Terminál"), "F9"),
 		new CommandInfo("terminalWindow", ShortcutScope.Main, L.N("Terminál v samostatném okně"), "Shift+F9"),
 		new CommandInfo("settings", ShortcutScope.Main, L.N("Nastavení"), "Ctrl+OemComma"),

@@ -1,75 +1,239 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.IO;
+using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using Twinfile.Core.Localization;
 
 namespace Twinfile.Core.Git;
 
+/// <param name="Remote">Větev je zatím jen na serveru; jméno pak začíná jménem serveru (origin/…).</param>
+public sealed record GitBranch(string Name, bool Remote, bool Current);
+
+public sealed record GitCommit(string Id, string Author, DateTime TimeUtc, string Subject);
+
+/// <summary>Volá nainstalovaný git, takže platí uživatelovo nastavení, přihlášení i hooky.</summary>
 public static class GitClient
 {
-	public static async Task<GitSnapshot?> StatusAsync(string directory, CancellationToken ct = default(CancellationToken))
+	public static async Task<GitSnapshot?> StatusAsync(string directory, CancellationToken ct = default)
 	{
-		string root = await RunAsync(directory, ct, "rev-parse", "--show-toplevel");
-		if (root == null)
+		try
 		{
+			Result root = await StartAsync(directory, null, ct, "rev-parse", "--show-toplevel");
+			if (root.ExitCode != 0)
+			{
+				return null;
+			}
+			string path = root.Text.TrimEnd('\r', '\n');
+			Result status = await StartAsync(path, null, ct, "status", "--porcelain=v2", "--branch", "-z");
+			return status.ExitCode == 0 ? GitSnapshot.Parse(path, status.Text) : null;
+		}
+		catch (Win32Exception)
+		{
+			// Git není nainstalovaný.
 			return null;
 		}
-		root = root.TrimEnd(new char[2] { '\r', '\n' });
-		string text = await RunAsync(root, ct, "status", "--porcelain=v2", "--branch", "-z");
-		return (text == null) ? null : GitSnapshot.Parse(root, text);
 	}
 
-	private static async Task<string?> RunAsync(string directory, CancellationToken ct, params string[] args)
+	/// <summary>Větve od naposledy použité. Ze serveru jen ty, které tu ještě nejsou.</summary>
+	public static async Task<IReadOnlyList<GitBranch>> BranchesAsync(string root, CancellationToken ct = default)
 	{
-		ProcessStartInfo processStartInfo = new ProcessStartInfo("git")
+		string text = await RunAsync(root, ct, "for-each-ref", "--sort=-committerdate",
+			"--format=%(HEAD)%00%(refname)%00%(symref)", "refs/heads", "refs/remotes");
+		List<GitBranch> local = new List<GitBranch>();
+		List<GitBranch> remote = new List<GitBranch>();
+		foreach (string line in text.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+		{
+			string[] parts = line.TrimEnd('\r').Split('\0');
+			if (parts[1].StartsWith("refs/heads/", StringComparison.Ordinal))
+			{
+				local.Add(new GitBranch(parts[1]["refs/heads/".Length..], false, parts[0] == "*"));
+			}
+			else if (parts[2] == "")
+			{
+				remote.Add(new GitBranch(parts[1]["refs/remotes/".Length..], true, false));
+			}
+		}
+		HashSet<string> known = local.Select(b => b.Name).ToHashSet();
+		return local.Concat(remote.Where(b => !known.Contains(b.Name[(b.Name.IndexOf('/') + 1)..]))).ToList();
+	}
+
+	public static Task SwitchAsync(string root, GitBranch branch, CancellationToken ct = default)
+	{
+		return branch.Remote
+			? RunAsync(root, ct, "switch", "--track", branch.Name)
+			: RunAsync(root, ct, "switch", "--no-guess", branch.Name);
+	}
+
+	public static Task CreateBranchAsync(string root, string name, CancellationToken ct = default)
+	{
+		return RunAsync(root, ct, "switch", "-c", name);
+	}
+
+	public static Task FetchAsync(string root, CancellationToken ct = default)
+	{
+		return RunAsync(root, ct, "fetch", "--prune");
+	}
+
+	/// <summary>Jen když jde větev posunout bez slučování; jinak skončí chybou a nic nezmění.</summary>
+	public static Task PullAsync(string root, CancellationToken ct = default)
+	{
+		return RunAsync(root, ct, "pull", "--ff-only");
+	}
+
+	/// <summary>Větev, která na serveru ještě není, tam založí.</summary>
+	public static async Task PushAsync(string root, CancellationToken ct = default)
+	{
+		GitSnapshot? status = await StatusAsync(root, ct);
+		if (status?.Upstream != null)
+		{
+			await RunAsync(root, ct, "push");
+			return;
+		}
+		string[] remotes = (await RunAsync(root, ct, "remote")).Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+		string remote = remotes.FirstOrDefault(r => r == "origin") ?? remotes.FirstOrDefault()
+			?? throw new IOException(L.T("Repozitář nemá nastavený žádný server."));
+		await RunAsync(root, ct, "push", "-u", remote, "HEAD");
+	}
+
+	/// <summary>Odloží všechny změny i nové soubory.</summary>
+	public static Task StashAsync(string root, CancellationToken ct = default)
+	{
+		return RunAsync(root, ct, "stash", "push", "--include-untracked");
+	}
+
+	public static Task StashPopAsync(string root, CancellationToken ct = default)
+	{
+		return RunAsync(root, ct, "stash", "pop");
+	}
+
+	public static async Task<bool> HasStashAsync(string root, CancellationToken ct = default)
+	{
+		return (await StartAsync(root, null, ct, "rev-parse", "--verify", "--quiet", "refs/stash")).ExitCode == 0;
+	}
+
+	/// <summary>Commitne jen vybrané změny. Co bylo připravené (staged) a vybrané není, zůstane připravené.</summary>
+	/// <param name="all">Vybrané je všechno. Při slučování jinak commitnout nejde.</param>
+	public static async Task CommitAsync(string root, IReadOnlyList<GitChange> changes, bool all, string message, CancellationToken ct = default)
+	{
+		string[] toAdd = changes.Where(c => c.InWorkTree).Select(c => c.Path).ToArray();
+		if (toAdd.Length > 0)
+		{
+			await CheckAsync(root, Paths(toAdd), ct, "--literal-pathspecs", "add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul");
+		}
+		if (all)
+		{
+			await RunAsync(root, ct, "commit", "-m", message);
+			return;
+		}
+		IEnumerable<string> paths = changes.SelectMany(c => c.OldPath == null ? new[] { c.Path } : new[] { c.Path, c.OldPath });
+		await CheckAsync(root, Paths(paths), ct, "--literal-pathspecs", "commit", "-m", message, "--only", "--pathspec-from-file=-", "--pathspec-file-nul");
+	}
+
+	/// <summary>Obsah souboru v posledním commitu, nebo null, když v něm není.</summary>
+	public static async Task<byte[]?> CommittedAsync(string root, string path, CancellationToken ct = default)
+	{
+		Result result = await StartAsync(root, null, ct, "cat-file", "--filters", "HEAD:" + path);
+		return result.ExitCode == 0 ? result.Output : null;
+	}
+
+	public static async Task<IReadOnlyList<GitCommit>> LogAsync(string root, int count, CancellationToken ct = default)
+	{
+		Result result = await StartAsync(root, null, ct, "log", "-z", "-n", count.ToString(), "--format=%h%x1f%an%x1f%ct%x1f%s");
+		// Repozitář bez commitů končí chybou.
+		return result.ExitCode != 0
+			? Array.Empty<GitCommit>()
+			: result.Text.Split('\0', StringSplitOptions.RemoveEmptyEntries).Select(line =>
+			{
+				string[] parts = line.Split('\u001f', 4);
+				return new GitCommit(parts[0], parts[1], DateTimeOffset.FromUnixTimeSeconds(long.Parse(parts[2])).UtcDateTime, parts[3]);
+			}).ToList();
+	}
+
+	private static string Paths(IEnumerable<string> paths) => string.Join('\0', paths);
+
+	private static Task<string> RunAsync(string root, CancellationToken ct, params string[] args) => CheckAsync(root, null, ct, args);
+
+	private static async Task<string> CheckAsync(string root, string? input, CancellationToken ct, params string[] args)
+	{
+		Result result;
+		try
+		{
+			result = await StartAsync(root, input, ct, args);
+		}
+		catch (Win32Exception ex)
+		{
+			throw new IOException(L.F($"Git nejde spustit: {ex.Message}"), ex);
+		}
+		if (result.ExitCode != 0)
+		{
+			string message = result.Error.Trim() is { Length: > 0 } error ? error : result.Text.Trim();
+			throw new IOException(message == "" ? L.F($"Git skončil s kódem {result.ExitCode}.") : message);
+		}
+		return result.Text;
+	}
+
+	private sealed record Result(int ExitCode, byte[] Output, string Error)
+	{
+		public string Text => Encoding.UTF8.GetString(Output);
+	}
+
+	private static async Task<Result> StartAsync(string directory, string? input, CancellationToken ct, params string[] args)
+	{
+		ProcessStartInfo start = new ProcessStartInfo("git")
 		{
 			WorkingDirectory = directory,
+			RedirectStandardInput = true,
 			RedirectStandardOutput = true,
 			RedirectStandardError = true,
 			UseShellExecute = false,
 			CreateNoWindow = true,
-			StandardOutputEncoding = Encoding.UTF8
+			StandardInputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
+			StandardErrorEncoding = Encoding.UTF8
 		};
-		processStartInfo.ArgumentList.Add("-c");
-		processStartInfo.ArgumentList.Add("core.fsmonitor=false");
-		foreach (string item in args)
+		start.ArgumentList.Add("-c");
+		start.ArgumentList.Add("core.fsmonitor=false");
+		foreach (string arg in args)
 		{
-			processStartInfo.ArgumentList.Add(item);
+			start.ArgumentList.Add(arg);
 		}
-		processStartInfo.Environment["GIT_OPTIONAL_LOCKS"] = "0";
-		processStartInfo.Environment["GIT_TERMINAL_PROMPT"] = "0";
+		start.Environment["GIT_OPTIONAL_LOCKS"] = "0";
+		// Na dotaz v neviditelné konzoli by nikdo neodpověděl.
+		start.Environment["GIT_TERMINAL_PROMPT"] = "0";
+		start.Environment["GIT_EDITOR"] = "true";
+		using Process process = Process.Start(start)!;
 		try
 		{
-			using Process process = Process.Start(processStartInfo);
-			_ = 1;
+			using MemoryStream output = new MemoryStream();
+			Task reading = process.StandardOutput.BaseStream.CopyToAsync(output, ct);
+			Task<string> error = process.StandardError.ReadToEndAsync(ct);
 			try
 			{
-				Task<string> output = process.StandardOutput.ReadToEndAsync(ct);
-				Task<string> task = process.StandardError.ReadToEndAsync(ct);
-				Task<string>[] buffer = new Task<string>[2];
-				buffer[0] = output;
-				buffer[1] = task;
-				await Task.WhenAll<string>(buffer);
-				await process.WaitForExitAsync(ct);
-				return (process.ExitCode == 0) ? output.Result : null;
+				await process.StandardInput.WriteAsync((input ?? "").AsMemory(), ct);
+				process.StandardInput.Close();
 			}
-			catch (OperationCanceledException)
+			catch (IOException)
 			{
-				try
-				{
-					process.Kill(entireProcessTree: true);
-				}
-				catch (InvalidOperationException)
-				{
-				}
-				throw;
+				// Git skončil dřív, než si vstup přečetl; důvod je v chybovém výstupu.
 			}
+			await Task.WhenAll(reading, error);
+			await process.WaitForExitAsync(ct);
+			return new Result(process.ExitCode, output.ToArray(), error.Result);
 		}
-		catch (Win32Exception)
+		catch (OperationCanceledException)
 		{
-			return null;
+			try
+			{
+				process.Kill(entireProcessTree: true);
+			}
+			catch (InvalidOperationException)
+			{
+			}
+			throw;
 		}
 	}
 }

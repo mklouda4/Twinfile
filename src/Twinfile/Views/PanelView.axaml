@@ -100,8 +100,15 @@
         </Border>
         <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="10,5">
           <DockPanel>
-            <TextBlock Classes="muted" DockPanel.Dock="Right" Text="{Binding Tab.GitText, FallbackValue=''}" Margin="12,0,0,0" />
-            <TextBlock Classes="muted" Text="{Binding Tab.Status, FallbackValue=''}" TextTrimming="CharacterEllipsis" />
+            <Button x:Name="GitButton"
+                    Classes="flat"
+                    DockPanel.Dock="Right"
+                    Content="{Binding Tab.GitText, FallbackValue=''}"
+                    IsVisible="{Binding Tab.GitText, Converter={x:Static StringConverters.IsNotNullOrEmpty}, FallbackValue=False}"
+                    Padding="6,1"
+                    Margin="12,-2,-6,-2"
+                    ToolTip.Tip="{s:T 'Git: větve, commit, odeslání'}" />
+            <TextBlock Classes="muted" Text="{Binding Tab.Status, FallbackValue=''}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
           </DockPanel>
         </Border>
         <Border x:Name="QuickBar" DockPanel.Dock="Bottom" IsVisible="False" Padding="10,5" Background="{DynamicResource Chrome}">

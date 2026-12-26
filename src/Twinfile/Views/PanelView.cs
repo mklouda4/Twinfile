@@ -102,7 +102,16 @@ public partial class PanelView : UserControl
 		{
 			PlacesRequested?.Invoke(PlacesButton);
 		};
+		GitButton.Click += (object? _, RoutedEventArgs _) =>
+		{
+			GitRequested?.Invoke();
+		};
 	}
+
+	/// <summary>Kliknutí na větev ve stavovém řádku.</summary>
+	public event Action? GitRequested;
+
+	public Control GitAnchor => GitButton;
 
 	public void OpenPlaces()
 	{

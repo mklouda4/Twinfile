@@ -32,6 +32,12 @@ public interface IFileSystem : IAsyncDisposable
 
 	Task WriteAsync(string path, Stream content, DateTime? modifiedUtc, CancellationToken ct = default(CancellationToken));
 
+	/// <summary>Uloží nový obsah existujícího souboru po úpravě v editoru. Práva a vlastník mají zůstat.</summary>
+	Task OverwriteAsync(string path, Stream content, CancellationToken ct = default(CancellationToken))
+	{
+		return WriteAsync(path, content, null, ct);
+	}
+
 	Task CreateDirectoryAsync(string path, CancellationToken ct = default(CancellationToken));
 
 	Task DeleteAsync(FileEntry entry, CancellationToken ct = default(CancellationToken));

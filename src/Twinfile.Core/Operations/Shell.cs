@@ -1,4 +1,6 @@
 using System;
+using Twinfile.Core.Localization;
+using System.Linq;
 using System.CodeDom.Compiler;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -179,8 +181,16 @@ public static partial class Shell
 		return (Program: Program(kind), Arguments: Array.Empty<string>(), Directory: directory);
 	}
 
+	/// <summary>
+	/// Příkaz k napsání do terminálu. Řídicí znaky v názvu (Ctrl+C, Enter) by terminál provedl bez ohledu na uvozovky,
+	/// takže by složka s podvrženým názvem mohla spustit cizí příkaz.
+	/// </summary>
 	public static string ChangeDirectoryCommand(ShellKind kind, string directory)
 	{
+		if (directory.Any(char.IsControl))
+		{
+			throw new IOException(L.T("Název složky obsahuje řídicí znaky, v terminálu ji proto nejde otevřít."));
+		}
 		return kind switch
 		{
 			ShellKind.Cmd => (IsUnc(directory) ? "pushd " : "cd /d ") + "\"" + directory + "\"", 

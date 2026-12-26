@@ -71,7 +71,7 @@ public partial class DiffWindow : Window
 		};
 	}
 
-	public static async Task OpenAsync(Window owner, AppState state, IFileSystem leftFs, FileEntry l, IFileSystem rightFs, FileEntry r)
+	public static async Task OpenAsync(Window owner, AppState state, IFileSystem leftFs, FileEntry l, IFileSystem rightFs, FileEntry r, string? leftName = null, string? rightName = null)
 	{
 		if (l.Size <= 20971520 && r.Size <= 20971520)
 		{
@@ -92,8 +92,8 @@ public partial class DiffWindow : Window
 					};
 					ToolTip.SetTip(diffWindow.Next, state.Shortcuts.Tip("nextDifference"));
 					ToolTip.SetTip(diffWindow.Previous, state.Shortcuts.Tip("previousDifference"));
-					diffWindow.LeftName.Text = l.Path;
-					diffWindow.RightName.Text = r.Path;
+					diffWindow.LeftName.Text = leftName ?? l.Path;
+					diffWindow.RightName.Text = rightName ?? r.Path;
 					diffWindow.Show(owner);
 					await diffWindow.CompareAsync();
 					return;
@@ -102,7 +102,7 @@ public partial class DiffWindow : Window
 		}
 		long? num = await Task.Run(() => FolderComparer.FirstDifferenceAsync(leftFs, l, rightFs, r, CancellationToken.None));
 		string title = L.T("Porovnání souborů");
-		string text2 = $"{l.Path} ({Format.Size(l.Size)})\n{r.Path} ({Format.Size(r.Size)})\n\n";
+		string text2 = $"{leftName ?? l.Path} ({Format.Size(l.Size)})\n{rightName ?? r.Path} ({Format.Size(r.Size)})\n\n";
 		string text3;
 		if (num.HasValue)
 		{

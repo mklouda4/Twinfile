@@ -162,6 +162,7 @@ public partial class MainWindow : Window
 			{
 				await mainWindow.GuardAsync(() => mainWindow.OpenAsync(panel, e));
 			};
+			panel.GitRequested += async () => await GuardAsync(() => ShowGitMenuAsync(panel));
 			panel.PlacesRequested += (Control anchor) =>
 			{
 				mainWindow.ShowPlaces(panel, anchor);
@@ -207,14 +208,14 @@ public partial class MainWindow : Window
 			await mainWindow.GuardAsync(mainWindow.ToggleTerminalAsync);
 		};
 		Terminals.Height = state.Settings.TerminalHeight;
-		Terminals.Directory = () => mainWindow.CommandBar.Directory();
+		Terminals.Directory = (IFileSystem fs) =>
+		{
+			TabVm tab = mainWindow._active.Vm.Tab;
+			return (tab?.FileSystem == fs) ? tab.Location.Path : null;
+		};
 		Terminals.NewRequested += async () =>
 		{
-			await mainWindow.GuardAsync(() =>
-			{
-				mainWindow.NewTerminal(mainWindow.CommandBar.Kind);
-				return Task.CompletedTask;
-			});
+			await mainWindow.GuardAsync(() => mainWindow.OpenTerminalAsync());
 		};
 		Terminals.Hidden += () =>
 		{
@@ -275,6 +276,7 @@ public partial class MainWindow : Window
 			mainWindow.RefreshDrives();
 		};
 		_driveTimer.Start();
+		StartRemoteEdits();
 		_jobs.Running.CollectionChanged += (object? _, NotifyCollectionChangedEventArgs e) =>
 		{
 			if (e.Action == NotifyCollectionChangedAction.Remove)
@@ -286,6 +288,7 @@ public partial class MainWindow : Window
 		Closed += (object? _, EventArgs _) =>
 		{
 			mainWindow._driveTimer.Stop();
+			mainWindow._editTimer.Stop();
 			L.Changed -= mainWindow.OnLanguageChanged;
 			mainWindow.Terminals.CloseAll();
 		};
@@ -319,6 +322,15 @@ public partial class MainWindow : Window
 						item.CancelCommand.Execute(null);
 					}
 					mainWindow.CommandBar.Stop();
+					mainWindow._closeAnyway = true;
+					mainWindow.Close();
+				}
+			}
+			else if (!mainWindow._closeAnyway && mainWindow._edits.Any((RemoteEdit edit) => edit.HasUnsaved))
+			{
+				e.Cancel = true;
+				if (await mainWindow.FinishEditsAsync())
+				{
 					mainWindow._closeAnyway = true;
 					mainWindow.Close();
 				}
@@ -1023,6 +1035,8 @@ public partial class MainWindow : Window
 			return OpenSettingsAsync;
 		case "terminal":
 			return ToggleTerminalAsync;
+		case "git":
+			return () => ShowGitMenuAsync(_active);
 		case "terminalWindow":
 			return OpenTerminalWindowAsync;
 		case "commandLine":
@@ -1271,23 +1285,30 @@ public partial class MainWindow : Window
 		FileEntry entry = tab.Current;
 		if ((object)entry != null && !entry.IsDirectory)
 		{
-			if (!(tab.FileSystem is LocalFileSystem))
+			if (tab.FileSystem is LocalFileSystem)
 			{
-				throw new NotSupportedException(L.T("Upravovat jde zatím jen soubory na disku. Nejdřív soubor zkopíruj do složky."));
-			}
-			await Task.CompletedTask;
-			string text = _state.Settings.EditorFor(entry.Name) ?? (OperatingSystem.IsWindows() ? "notepad.exe" : null);
-			if (text == null)
-			{
-				Process.Start(new ProcessStartInfo(entry.Path)
-				{
-					UseShellExecute = true
-				})?.Dispose();
+				OpenInEditor(entry.Path);
 			}
 			else
 			{
-				StartProgram(text, entry.Path);
+				await EditRemoteAsync(tab.FileSystem, entry);
 			}
+		}
+	}
+
+	private void OpenInEditor(string path)
+	{
+		string text = _state.Settings.EditorFor(System.IO.Path.GetFileName(path)) ?? (OperatingSystem.IsWindows() ? "notepad.exe" : null);
+		if (text == null)
+		{
+			Process.Start(new ProcessStartInfo(path)
+			{
+				UseShellExecute = true
+			})?.Dispose();
+		}
+		else
+		{
+			StartProgram(text, path);
 		}
 	}
 
@@ -1734,17 +1755,16 @@ public partial class MainWindow : Window
 		return CommandBar.Directory() ?? throw new NotSupportedException(L.T("Terminál jde otevřít jen ve složce na disku."));
 	}
 
-	private Task ToggleTerminalAsync()
+	private async Task ToggleTerminalAsync()
 	{
 		if (Terminals.IsVisible && Terminals.IsKeyboardFocusWithin)
 		{
 			Terminals.Hide();
 		}
-		else if (!Terminals.Reveal())
+		else if (!Terminals.Reveal(_active.Vm.Tab.FileSystem as SftpFileSystem))
 		{
-			NewTerminal(CommandBar.Kind);
+			await OpenTerminalAsync();
 		}
-		return Task.CompletedTask;
 	}
 
 	private void NewTerminal(ShellKind kind)
@@ -2001,12 +2021,13 @@ public partial class MainWindow : Window
 					return DiffWindow.OpenAsync(this, _state, tab.FileSystem, targets[0], tab.FileSystem, targets[1]);
 				});
 			}
+			if (current.IsDirectory && tab.FileSystem is SftpFileSystem)
+			{
+				Add(contextMenu, L.T("Otevřít terminál zde"), null, () => OpenTerminalAsync(current.Path));
+			}
 			if (current.IsDirectory && tab.FileSystem is LocalFileSystem)
 			{
-				Add(contextMenu, L.T("Otevřít terminál zde"), null, Do(() =>
-				{
-					Terminals.Open(CommandBar.Kind, current.Path);
-				}));
+				Add(contextMenu, L.T("Otevřít terminál zde"), null, () => OpenTerminalAsync(current.Path));
 				pin = new MenuItem
 				{
 					Header = L.T("Připnout do")

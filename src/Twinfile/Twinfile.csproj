@@ -4,11 +4,14 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
     <RootNamespace>Twinfile.App</RootNamespace>
-    <Version>0.8.0</Version>
+    <Version>0.10.0</Version>
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <!-- Předkompilace zrychluje start; uplatní se jen při publish s -r. -->
     <PublishReadyToRun Condition="'$(RuntimeIdentifier)' != ''">true</PublishReadyToRun>
+    <!-- Jeden soubor: stačí podepsat jen ten a startuje rychleji než složka. -->
+    <PublishSingleFile Condition="'$(RuntimeIdentifier)' != ''">true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
     <ApplicationIcon>Assets/twinfile.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
@@ -32,5 +35,12 @@
   <ItemGroup>
     <ProjectReference Include="../Twinfile.Core/Twinfile.Core.csproj" />
   </ItemGroup>
+
+  <!-- Ladicí soubory knihoven mají přes 100 MB a k běhu nejsou potřeba. -->
+  <Target Name="SkipPublishedSymbols" AfterTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Extension)' == '.pdb'" />
+    </ItemGroup>
+  </Target>
 
 </Project>

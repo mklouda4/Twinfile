@@ -122,6 +122,16 @@ public sealed class AppState
 		return result;
 	}
 
+	/// <summary>Dočasný soubor se zadaným jménem; smaže se při ukončení.</summary>
+	public async Task<string> WriteTempAsync(string name, byte[] content)
+	{
+		string folder = Path.Combine(_temp, Guid.NewGuid().ToString("N").Substring(0, 8));
+		Directory.CreateDirectory(folder);
+		string path = Path.Combine(folder, name);
+		await File.WriteAllBytesAsync(path, content);
+		return path;
+	}
+
 	public void CleanTemp()
 	{
 		try

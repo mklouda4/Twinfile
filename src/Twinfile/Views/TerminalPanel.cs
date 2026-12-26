@@ -23,6 +23,7 @@ using Avalonia.Threading;
 using Iciclecreek.Terminal;
 using Twinfile.App.Controls;
 using Twinfile.App.Services;
+using Twinfile.Core.FileSystems;
 using Twinfile.Core.Localization;
 using Twinfile.Core.Operations;
 using XTerm.Options;
@@ -31,7 +32,7 @@ namespace Twinfile.App.Views;
 
 public partial class TerminalPanel : UserControl
 {
-	private sealed record Session(ShellKind Kind, TerminalControl Control, Button Tab);
+	private sealed record Session(ShellKind Kind, TerminalControl Control, Button Tab, IFileSystem Server, SshPty? Ssh);
 
 	private readonly List<Session> _sessions = new List<Session>();
 
@@ -39,7 +40,8 @@ public partial class TerminalPanel : UserControl
 
 	private double? _dragFrom;
 
-	public Func<string?> Directory { get; set; } = () => (string?)null;
+	/// <summary>Složka aktivního panelu, pokud je na daném souborovém systému.</summary>
+	public Func<IFileSystem, string?> Directory { get; set; } = (IFileSystem _) => (string?)null;
 
 	public TerminalControl? Current => _current?.Control;
 
@@ -62,10 +64,17 @@ public partial class TerminalPanel : UserControl
 		};
 		GoButton.Click += async (object? _, RoutedEventArgs _) =>
 		{
-			string text = Directory();
+			string text = (_current == null) ? null : Directory(_current.Server);
 			if (text != null)
 			{
-				await GoAsync(text);
+				try
+				{
+					await GoAsync(text);
+				}
+				catch (IOException ex) when (TopLevel.GetTopLevel(this) is Window window)
+				{
+					await Dialogs.MessageAsync(window, L.T("Nepovedlo se"), ex.Message);
+				}
 			}
 		};
 		Handle.PointerPressed += (object? _, PointerPressedEventArgs e) =>
@@ -119,9 +128,21 @@ public partial class TerminalPanel : UserControl
 		num2 += readOnlySpan.Length;
 		terminalControl.ProcessArgs = list;
 		terminalControl.StartingDirectory = item3;
-		terminalControl.BufferSize = 10000;
-		terminalControl.FontFamily = RowCanvas.Mono;
-		TerminalControl terminalControl2 = terminalControl;
+		Add(kind, Shell.Name(kind), terminalControl, LocalFileSystem.Instance, null);
+	}
+
+	/// <summary>Otevře terminál nad shellem běžícím na serveru.</summary>
+	public void Open(SftpFileSystem server, SshShell shell)
+	{
+		SshPty pty = new SshPty(shell);
+		// Prázdný proces, jinak by si ovládací prvek spustil místní shell.
+		Add(ShellKind.Bash, server.DisplayName, new TerminalControl { Process = "" }, server, pty);
+	}
+
+	private void Add(ShellKind kind, string title, TerminalControl terminalControl2, IFileSystem server, SshPty? ssh)
+	{
+		terminalControl2.BufferSize = 10000;
+		terminalControl2.FontFamily = RowCanvas.Mono;
 		terminalControl2.Options = new TerminalOptions
 		{
 			Scrollback = 10000,
@@ -147,13 +168,13 @@ public partial class TerminalPanel : UserControl
 				{
 					(Control)new TextBlock
 					{
-						Text = Shell.Name(kind)
+						Text = title
 					},
 					(Control)textBlock
 				}
 			}
 		};
-		Session session = new Session(kind, terminalControl2, button);
+		Session session = new Session(kind, terminalControl2, button, server, ssh);
 		button.Click += (object? _, RoutedEventArgs _) =>
 		{
 			Select(session);
@@ -163,23 +184,54 @@ public partial class TerminalPanel : UserControl
 			e.Handled = true;
 			Close(session);
 		};
-		terminalControl2.ProcessExited += (object? _, ProcessExitedEventArgs _) =>
+		void Exited()
 		{
 			Avalonia.Threading.Dispatcher.UIThread.Post(() =>
 			{
-				Close(session);
+				// Po výpadku spojení zůstane terminál otevřený s vypsaným důvodem.
+				if (ssh?.Failed != true)
+				{
+					Close(session);
+				}
 			});
-		};
+		}
+		terminalControl2.ProcessExited += (object? _, ProcessExitedEventArgs _) => Exited();
+		if (ssh != null)
+		{
+			ssh.Exited += Exited;
+		}
 		_sessions.Add(session);
 		TabStrip.Children.Add(button);
 		Host.Children.Add(terminalControl2);
 		ApplyLook();
 		IsVisible = true;
+		if (ssh != null)
+		{
+			bool attached = false;
+			// Připojit jde až po vykreslení šablony, a do té doby už může být záložka zavřená.
+			terminalControl2.TemplateApplied += (object? _, Avalonia.Controls.Primitives.TemplateAppliedEventArgs _) =>
+			{
+				if (!attached && _sessions.Contains(session))
+				{
+					attached = true;
+					terminalControl2.AttachConnection(ssh);
+				}
+			};
+		}
 		Select(session);
 	}
 
-	public bool Reveal()
+	/// <summary>Ukáže běžící terminál. Se zadaným serverem jen takový, který na něm běží.</summary>
+	public bool Reveal(SftpFileSystem? server = null)
 	{
+		if (server != null && _current?.Server != server)
+		{
+			_current = _sessions.LastOrDefault((Session s) => s.Server == server && !s.Ssh.Failed) ?? _current;
+			if (_current?.Server != server)
+			{
+				return false;
+			}
+		}
 		if ((object)_current == null)
 		{
 			return false;
@@ -260,6 +312,7 @@ public partial class TerminalPanel : UserControl
 			catch (Exception ex) when ((ex is InvalidOperationException || ex is Win32Exception || ex is IOException) ? true : false)
 			{
 			}
+			session.Ssh?.Dispose();
 			session.Control.Dispose();
 		}
 	}

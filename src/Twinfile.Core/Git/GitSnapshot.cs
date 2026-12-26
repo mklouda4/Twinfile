@@ -29,6 +29,11 @@ public sealed class GitSnapshot
 
 	public string Branch { get; private set; } = "";
 
+	/// <summary>Větev na serveru, se kterou je tahle spojená.</summary>
+	public string? Upstream { get; private set; }
+
+	public List<GitChange> Changes { get; } = new List<GitChange>();
+
 	public int Ahead { get; private set; }
 
 	public int Behind { get; private set; }
@@ -57,8 +62,9 @@ public sealed class GitSnapshot
 		return GitState.None;
 	}
 
-	private void Add(string relative, GitState state)
+	private void Add(string relative, GitState state, bool inWorkTree, string? oldPath = null)
 	{
+		Changes.Add(new GitChange(relative, oldPath, state, inWorkTree));
 		string text = Path.Combine(Root, relative.TrimEnd('/').Replace('/', Path.DirectorySeparatorChar));
 		if (relative.EndsWith('/'))
 		{
@@ -98,6 +104,10 @@ public sealed class GitSnapshot
 					string text2 = text;
 					gitSnapshot.Branch = text2.Substring(14, text2.Length - 14);
 				}
+				else if (text.StartsWith("# branch.upstream "))
+				{
+					gitSnapshot.Upstream = text["# branch.upstream ".Length..];
+				}
 				else if (text.StartsWith("# branch.ab "))
 				{
 					string text2 = text;
@@ -107,19 +117,18 @@ public sealed class GitSnapshot
 				}
 				break;
 			case '1':
-				gitSnapshot.Add(text.Split(' ', 9)[8], FromCode(text.Substring(2, 2)));
+				gitSnapshot.Add(text.Split(' ', 9)[8], FromCode(text.Substring(2, 2)), text[3] != '.');
 				break;
 			case '2':
-				gitSnapshot.Add(text.Split(' ', 10)[9], GitState.Renamed);
-				i++;
+				gitSnapshot.Add(text.Split(' ', 10)[9], GitState.Renamed, text[3] != '.', array[++i]);
 				break;
 			case 'u':
-				gitSnapshot.Add(text.Split(' ', 11)[10], GitState.Conflicted);
+				gitSnapshot.Add(text.Split(' ', 11)[10], GitState.Conflicted, inWorkTree: true);
 				break;
 			case '?':
 			{
 				string text2 = text;
-				gitSnapshot.Add(text2.Substring(2, text2.Length - 2), GitState.Untracked);
+				gitSnapshot.Add(text2.Substring(2, text2.Length - 2), GitState.Untracked, inWorkTree: true);
 				break;
 			}
 			}
