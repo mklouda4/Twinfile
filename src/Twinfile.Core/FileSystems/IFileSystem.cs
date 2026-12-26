@@ -20,6 +20,9 @@ public interface IFileSystem : IAsyncDisposable
 
 	string Root { get; }
 
+	/// <summary>Soubor na místním disku, ze kterého obsah pochází, pokud jde o archiv.</summary>
+	string? ArchivePath => null;
+
 	string Combine(string directory, string name);
 
 	string? GetParent(string path);

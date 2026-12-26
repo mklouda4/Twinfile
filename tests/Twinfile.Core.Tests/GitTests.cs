@@ -305,6 +305,52 @@ public sealed class GitDiscardTests : GitRemovingTest
 	}
 
 	[Fact]
+	public async Task Files_behind_a_link_are_never_discarded()
+	{
+		_t.Write("repo/d/c.txt", "c");
+		Git("add", "-A");
+		Git("commit", "-q", "-m", "složka");
+		Directory.Delete(_t["repo/d"], recursive: true);
+		_t.Write("jinde/c.txt", "cizí");
+		_t.Link("repo/d", "jinde");
+		List<GitChange> changes = (await Status()).Changes;
+		Assert.Contains(changes, c => c.Path == "d/c.txt");
+
+		await Assert.ThrowsAsync<IOException>(() => GitClient.DiscardAsync(Root, changes, Remove));
+
+		Assert.Empty(_removed);
+		Assert.Equal("cizí", _t.Read("jinde/c.txt"));
+		Directory.Delete(_t["repo/d"]);
+	}
+
+	[Fact]
+	public async Task Browsing_a_partial_clone_downloads_nothing()
+	{
+		_t.Write("repo/a.txt", "a2");
+		Git("mv", "b.txt", "z.txt");
+		_t.Write("repo/z.txt", "b, trochu jinak");
+		Git("add", "-A");
+		Git("commit", "-q", "-m", "druhý");
+		Git("config", "uploadpack.allowFilter", "true");
+		string clone = _t["klon"];
+		Git("clone", "-q", "--filter=blob:none", new Uri(Root).AbsoluteUri, clone);
+		// Program, který by git při stahování spustil místo obvyklého.
+		string trap = _t["past"].Replace('\\', '/');
+		GitIn(clone, "config", "remote.origin.uploadpack", $"echo x > '{trap}'; git-upload-pack");
+
+		IReadOnlyList<GitCommit> log = await GitClient.LogAsync(clone, 10);
+		Assert.Contains("a.txt", (await GitClient.FilesAsync(clone, log[0])).Select(f => f.Path));
+		Assert.Equal("a2", System.Text.Encoding.UTF8.GetString((await GitClient.CommittedAsync(clone, "a.txt"))!));
+		await Assert.ThrowsAsync<IOException>(() => GitClient.CommittedAsync(clone, "a.txt", log[1].Id));
+		Assert.Null(await GitClient.CommittedAsync(clone, "není.txt"));
+		Assert.False(File.Exists(trap));
+
+		// Kontrola, že past opravdu funguje.
+		GitIn(clone, "cat-file", "blob", log[1].Id + ":a.txt");
+		Assert.True(File.Exists(trap));
+	}
+
+	[Fact]
 	public async Task Rename_is_discarded_as_a_whole()
 	{
 		Git("mv", "a.txt", "z.txt");

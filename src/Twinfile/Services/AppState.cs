@@ -117,6 +117,7 @@ public sealed class AppState
 		await using (Stream source = await fs.OpenReadAsync(entry.Path, ct))
 		{
 			await LocalFileSystem.Instance.WriteAsync(path, source, entry.ModifiedUtc, ct);
+			LocalFileSystem.CopyDownloadMark(fs, path, entry.ModifiedUtc);
 			result = path;
 		}
 		return result;

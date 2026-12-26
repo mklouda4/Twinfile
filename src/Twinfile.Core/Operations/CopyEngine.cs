@@ -279,9 +279,15 @@ public sealed class CopyEngine(Func<FileEntry, FileEntry, CancellationToken, Tas
 					if (f.To is LocalFileSystem local && !replace)
 					{
 						await local.WriteNewAsync(target, counting, f.Entry.ModifiedUtc, token);
-						return;
 					}
-					await f.To.WriteAsync(target, counting, f.Entry.ModifiedUtc, token);
+					else
+					{
+						await f.To.WriteAsync(target, counting, f.Entry.ModifiedUtc, token);
+					}
+					if (f.To is LocalFileSystem)
+					{
+						LocalFileSystem.CopyDownloadMark(f.From, target, f.Entry.ModifiedUtc);
+					}
 				}
 				void Count(long done)
 				{

@@ -196,6 +196,45 @@ public sealed class LocalFileSystem : IFileSystem, IAsyncDisposable
 		}
 	}
 
+	/// <summary>
+	/// Soubor rozbalený z archivu staženého z internetu dostane stejnou značku jako archiv, aby před ním Windows
+	/// varovaly dál. Rozbalením by se jinak varování ztratilo.
+	/// </summary>
+	public static void CopyDownloadMark(IFileSystem from, string target, DateTime? modifiedUtc)
+	{
+		const string stream = ":Zone.Identifier";
+		if (!OperatingSystem.IsWindows() || from.ArchivePath is not { } archive || !File.Exists(archive + stream))
+		{
+			return;
+		}
+		byte[] mark = File.ReadAllBytes(archive + stream);
+		try
+		{
+			File.WriteAllBytes(target + stream, mark);
+		}
+		catch (IOException) when (!SupportsMarks(target))
+		{
+			// Například FAT na flash disku značky neumí.
+			return;
+		}
+		if (modifiedUtc is { } modified)
+		{
+			File.SetLastWriteTimeUtc(target, modified);
+		}
+	}
+
+	private static bool SupportsMarks(string path)
+	{
+		try
+		{
+			return new DriveInfo(Path.GetPathRoot(Path.GetFullPath(path))!).DriveFormat is "NTFS" or "ReFS";
+		}
+		catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException)
+		{
+			return false;
+		}
+	}
+
 	public Task CreateDirectoryAsync(string path, CancellationToken ct = default(CancellationToken))
 	{
 		return Task.Run(() =>

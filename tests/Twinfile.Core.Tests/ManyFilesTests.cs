@@ -133,6 +133,36 @@ public sealed class ManyFilesTests : IDisposable
 		Assert.True(File.GetAttributes(_t["b/f.txt"]).HasFlag(FileAttributes.Hidden));
 	}
 
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task Files_from_a_downloaded_archive_are_marked_too(bool replace)
+	{
+		if (!OperatingSystem.IsWindows())
+		{
+			return;
+		}
+		_t.MakeDirectory("b");
+		if (replace)
+		{
+			_t.Write("b/x.txt", "starý");
+		}
+		using (ZipArchive archive = ZipFile.Open(_t["a.zip"], ZipArchiveMode.Create))
+		{
+			ZipArchiveEntry entry = archive.CreateEntry("x.txt");
+			entry.LastWriteTime = new DateTimeOffset(TestFolder.Time.ToLocalTime()); // ZIP ukládá místní čas bez pásma.
+			using StreamWriter writer = new(entry.Open());
+			writer.Write("x");
+		}
+		File.WriteAllText(_t["a.zip"] + ":Zone.Identifier", "[ZoneTransfer]\r\nZoneId=3");
+		ReadOnlyFileSystem zip = new(new ZipFileSystem(_t["a.zip"]));
+		OperationResult result = await Copying.Run(CopyEngine.Items(new Location(zip, "/"), await zip.ListAsync("/"), _t.At("b")), move: false, ConflictChoice.Overwrite);
+		Assert.Empty(result.Errors);
+		Assert.Equal("x", _t.Read("b/x.txt"));
+		Assert.Contains("ZoneId=3", File.ReadAllText(_t["b/x.txt"] + ":Zone.Identifier"));
+		Assert.Equal(TestFolder.Time, File.GetLastWriteTimeUtc(_t["b/x.txt"]));
+	}
+
 	[Fact]
 	public async Task Long_paths_are_copied()
 	{

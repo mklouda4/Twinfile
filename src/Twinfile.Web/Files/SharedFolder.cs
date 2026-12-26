@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 using Twinfile.Core.FileSystems;
 
@@ -81,7 +82,7 @@ public sealed class SharedFolder : IFileSystem
         }
         FileStream stream = (FileStream)await LocalFileSystem.Instance.OpenReadAsync(real, ct);
         // Mezi kontrolou a otevřením mohl někdo soubor vyměnit za odkaz. Rozhoduje, co je opravdu otevřené.
-        if (!IsInside(OpenedPath(stream.SafeFileHandle) ?? real))
+        if (OpenedPath(stream.SafeFileHandle) is not { } opened || !IsInside(opened))
         {
             await stream.DisposeAsync();
             throw new NotAvailableException();
@@ -192,6 +193,28 @@ public sealed class SharedFolder : IFileSystem
     private static IEnumerable<string> Parts(string path, string root) =>
         path[root.Length..].Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries).Reverse();
 
-    private static string? OpenedPath(SafeFileHandle handle) =>
-        OperatingSystem.IsLinux() ? new FileInfo($"/proc/self/fd/{handle.DangerousGetHandle()}").LinkTarget : null;
+    /// <summary>Kde otevřený soubor opravdu leží; null, když to nejde zjistit.</summary>
+    private static string? OpenedPath(SafeFileHandle handle)
+    {
+        if (OperatingSystem.IsLinux())
+        {
+            return new FileInfo($"/proc/self/fd/{handle.DangerousGetHandle()}").LinkTarget;
+        }
+        if (!OperatingSystem.IsWindows())
+        {
+            return null;
+        }
+        char[] buffer = new char[32768];
+        uint length = GetFinalPathNameByHandleW(handle, buffer, (uint)buffer.Length, 0);
+        if (length == 0 || length >= buffer.Length)
+        {
+            return null;
+        }
+        string path = new(buffer, 0, (int)length);
+        return path.StartsWith(@"\\?\UNC\", StringComparison.Ordinal) ? @"\\" + path[8..]
+            : path.StartsWith(@"\\?\", StringComparison.Ordinal) ? path[4..] : path;
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern uint GetFinalPathNameByHandleW(SafeFileHandle file, [Out] char[] path, uint size, uint flags);
 }

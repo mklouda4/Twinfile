@@ -16,6 +16,8 @@ public sealed class PackedFileSystem(string archivePath) : IFileSystem, IAsyncDi
 
 	public string Id => "packed:" + archivePath;
 
+	public string ArchivePath => archivePath;
+
 	public string DisplayName => Path.GetFileName(archivePath);
 
 	public bool CanWrite => false;

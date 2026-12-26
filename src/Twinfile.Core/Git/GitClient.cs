@@ -129,6 +129,10 @@ public static class GitClient
 		{
 			throw new IOException(L.T("Soubor s konfliktem takhle zahodit nejde. Vyřeš ho, nebo zruš celé slučování."));
 		}
+		if (changes.Any(c => IsBehindLink(root, c.Path) || (c.OldPath != null && IsBehindLink(root, c.OldPath))))
+		{
+			throw new IOException(L.T("Složku nahradil odkaz jinam, takže by se smazaly soubory mimo repozitář. Nejdřív odkaz odstraň."));
+		}
 		string[] tracked = changes.Where(c => c.State != GitState.Untracked)
 			.SelectMany(c => c.OldPath == null ? new[] { c.Path } : new[] { c.Path, c.OldPath }).ToArray();
 		if (tracked.Length > 0)
@@ -147,6 +151,21 @@ public static class GitClient
 		{
 			await CheckAsync(root, Paths(tracked), CancellationToken.None, "--literal-pathspecs", "restore", "--source=HEAD", "--staged", "--worktree", "--pathspec-from-file=-", "--pathspec-file-nul");
 		}
+	}
+
+	/// <summary>Vede cesta přes odkaz (i junction)? Soubor za ním do repozitáře nepatří.</summary>
+	private static bool IsBehindLink(string root, string path)
+	{
+		string current = root;
+		foreach (string part in path.TrimEnd('/').Split('/').SkipLast(1))
+		{
+			current = Path.Combine(current, part);
+			if (new DirectoryInfo(current) is { Exists: true, LinkTarget: not null })
+			{
+				return true;
+			}
+		}
+		return false;
 	}
 
 	public static Task FetchAsync(string root, CancellationToken ct = default)
@@ -216,7 +235,17 @@ public static class GitClient
 	public static async Task<byte[]?> CommittedAsync(string root, string path, string revision = "HEAD", CancellationToken ct = default)
 	{
 		Result result = await StartAsync(root, null, ct, "cat-file", "blob", revision + ":" + path);
-		return result.ExitCode == 0 ? result.Output : null;
+		if (result.ExitCode == 0)
+		{
+			return result.Output;
+		}
+		// V částečném klonu soubor v commitu je, jen jeho obsah není stažený. Nesmí to vypadat jako prázdný soubor.
+		if ((await StartAsync(root, null, ct, "rev-parse", "--verify", "--quiet", revision + ":" + path)).ExitCode == 0
+			&& (await StartAsync(root, null, ct, "cat-file", "-t", revision + ":" + path)).ExitCode != 0)
+		{
+			throw new IOException(L.T("Obsah souboru není v tomto repozitáři stažený."));
+		}
+		return null;
 	}
 
 	/// <summary>
@@ -247,7 +276,17 @@ public static class GitClient
 	public static async Task<IReadOnlyList<GitCommitFile>> FilesAsync(string root, GitCommit commit, CancellationToken ct = default)
 	{
 		string[] what = commit.Parents.Count == 0 ? new[] { "--root", commit.Id } : new[] { commit.Parents[0], commit.Id };
-		string text = await RunAsync(root, ct, new[] { "diff-tree", "-r", "-z", "-M", "--no-commit-id", "--name-status" }.Concat(what).ToArray());
+		Task<string> Diff(string renames) => RunAsync(root, ct, new[] { "diff-tree", "-r", "-z", renames, "--no-commit-id", "--name-status" }.Concat(what).ToArray());
+		string text;
+		try
+		{
+			text = await Diff("-M");
+		}
+		catch (IOException) when (!ct.IsCancellationRequested)
+		{
+			// Přejmenování se hledá podle obsahu a ten v částečném klonu být nemusí.
+			text = await Diff("--no-renames");
+		}
 		string[] parts = text.Split('\0', StringSplitOptions.RemoveEmptyEntries);
 		List<GitCommitFile> files = new List<GitCommitFile>();
 		for (int i = 0; i + 1 < parts.Length; i += 2)
@@ -307,6 +346,12 @@ public static class GitClient
 		public string Text => Encoding.UTF8.GetString(Output);
 	}
 
+	/// <summary>Jen příkazy, které spustil uživatel. Pouhé prohlížení repozitáře se k serveru připojit nesmí.</summary>
+	private static bool MayDownload(string[] args)
+	{
+		return args.First(a => !a.StartsWith('-')) is "fetch" or "pull" or "push" or "switch" or "merge" or "stash" or "add" or "commit" or "restore";
+	}
+
 	private static async Task<Result> StartAsync(string directory, string? input, CancellationToken ct, params string[] args)
 	{
 		ProcessStartInfo start = new ProcessStartInfo("git")
@@ -330,6 +375,13 @@ public static class GitClient
 		// Na dotaz v neviditelné konzoli by nikdo neodpověděl.
 		start.Environment["GIT_TERMINAL_PROMPT"] = "0";
 		start.Environment["GIT_EDITOR"] = "true";
+		if (!MayDownload(args))
+		{
+			// Chybějící obsah by si git stáhl sám a přitom spustil program z nastavení cizího repozitáře.
+			// Starší git první proměnnou nezná, proto i zákaz všech protokolů.
+			start.Environment["GIT_NO_LAZY_FETCH"] = "1";
+			start.Environment["GIT_ALLOW_PROTOCOL"] = "";
+		}
 		using Process process = Process.Start(start)!;
 		try
 		{

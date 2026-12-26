@@ -21,6 +21,8 @@ public sealed class ReadOnlyFileSystem(IFileSystem inner) : IFileSystem, IAsyncD
 
 	public string Root => inner.Root;
 
+	public string? ArchivePath => inner.ArchivePath;
+
 	public string Combine(string directory, string name)
 	{
 		return inner.Combine(directory, name);

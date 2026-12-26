@@ -110,6 +110,11 @@ internal sealed class LocalOnlyHandler(IOptionsMonitor<AuthenticationSchemeOptio
         {
             return Task.FromResult(AuthenticateResult.Fail("Bez přihlášení jen z téhož počítače."));
         }
+        // Cizí stránka v prohlížeči může své jméno přesměrovat na 127.0.0.1; adresa pak sedí, jméno serveru ale ne.
+        if (Request.Host.Host is not ("localhost" or "127.0.0.1" or "[::1]"))
+        {
+            return Task.FromResult(AuthenticateResult.Fail("Bez přihlášení jen přes localhost."));
+        }
         ClaimsIdentity identity = new([new Claim("name", "Vývoj"), new Claim("role", configuration["Authly:Role"] ?? "admin")], Scheme, "name", "role");
         return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identity), Scheme)));
     }

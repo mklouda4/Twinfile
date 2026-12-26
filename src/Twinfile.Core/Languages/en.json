@@ -431,6 +431,8 @@
   "Ruším slučování": "Aborting the merge",
   "Vrátit se do stavu před slučováním? Rozpracované řešení konfliktů se zahodí.": "Return to the state before the merge? Conflict resolutions in progress will be discarded.",
   "Smazat větev": "Delete branch",
+  "Složku nahradil odkaz jinam, takže by se smazaly soubory mimo repozitář. Nejdřív odkaz odstraň.": "The folder was replaced by a link to another place, so files outside the repository would be deleted. Remove the link first.",
+  "Obsah souboru není v tomto repozitáři stažený.": "The content of this file has not been downloaded to this repository.",
   "Mažu větev {0}": "Deleting branch {0}",
   "Smazat větev „{0}“? Její commity už jsou v aktuální větvi, takže se nic neztratí.": "Delete branch “{0}”? Its commits are already in the current branch, so nothing is lost.",
   "Smazat větev „{0}“? Má commity, které v aktuální větvi nejsou, a můžeš o ně přijít.": "Delete branch “{0}”? It has commits that are not in the current branch and you may lose them."

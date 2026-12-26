@@ -15,6 +15,8 @@ public sealed class TarFileSystem(string archivePath) : IFileSystem, IAsyncDispo
 
 	public string Id => "tar:" + archivePath;
 
+	public string ArchivePath => archivePath;
+
 	public string DisplayName => Path.GetFileName(archivePath);
 
 	public bool CanWrite => false;
