@@ -7,6 +7,8 @@
     <Version>0.8.0</Version>
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- Předkompilace zrychluje start; uplatní se jen při publish s -r. -->
+    <PublishReadyToRun Condition="'$(RuntimeIdentifier)' != ''">true</PublishReadyToRun>
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
     <ApplicationIcon>Assets/twinfile.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
