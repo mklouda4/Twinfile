@@ -1,0 +1,91 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:s="using:Twinfile.App.Services"
+        xmlns:vm="using:Twinfile.App.ViewModels"
+        xmlns:v="using:Twinfile.App.Views"
+        x:Class="Twinfile.App.Views.MainWindow"
+        Title="Twinfile"
+        Width="1280"
+        Height="780"
+        MinWidth="640"
+        MinHeight="400"
+        WindowStartupLocation="CenterScreen">
+  <DockPanel>
+    <DockPanel DockPanel.Dock="Top" Margin="8,5,8,1">
+      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="2">
+        <ToggleButton x:Name="HiddenButton" Classes="flat icon">
+          <Path Data="M1.5,10 C4.5,4.5 15.5,4.5 18.5,10 C15.5,15.5 4.5,15.5 1.5,10 Z M10,7.5 A2.5,2.5 0 1 1 9.99,7.5 Z" />
+        </ToggleButton>
+        <Button x:Name="SettingsButton" Classes="flat icon">
+          <Path Data="M2,5 H8 M12,5 H18 M10,3 A2,2 0 1 1 9.99,3 Z M2,14.5 H4 M8,14.5 H18 M6,12.5 A2,2 0 1 1 5.99,12.5 Z" />
+        </Button>
+      </StackPanel>
+      <StackPanel Orientation="Horizontal" Spacing="2">
+        <ToggleButton x:Name="SidebarButton" Classes="flat icon">
+          <Path Data="M2,3.5 H18 V16.5 H2 Z M7.5,3.5 V16.5 M4,7 H5.5 M4,10 H5.5" />
+        </ToggleButton>
+        <Button x:Name="LayoutButton" Classes="flat icon">
+          <Path Data="M2,3.5 H18 V16.5 H2 Z M10,3.5 V16.5" />
+        </Button>
+        <Button x:Name="SearchButton" Classes="flat icon">
+          <Path Data="M8.5,2.5 A6,6 0 1 1 8.49,2.5 Z M13,13 L18,18" />
+        </Button>
+        <Button x:Name="CompareButton" Classes="flat icon">
+          <Path Data="M2,4 H6.5 L8,6 H11 M2,4 V11 M7,16 H18 V9 H12.5 M13,3 H17 M15,1 L17,3 L15,5 M5,13.5 H2 M4,11.5 L2,13.5 L4,15.5" />
+        </Button>
+        <Button x:Name="ContentButton" Classes="flat icon">
+          <Path Data="M2.5,2.5 H8.5 V17.5 H2.5 Z M11.5,2.5 H17.5 V17.5 H11.5 Z M4.5,6 H6.5 M4.5,9 H6.5 M4.5,12 H6.5 M13.5,6 H15.5 M13.5,12 H15.5" />
+        </Button>
+        <Button x:Name="PackButton" Classes="flat icon">
+          <Path Data="M2.5,6 L10,2.5 L17.5,6 V14 L10,17.5 L2.5,14 Z M2.5,6 L10,9.5 L17.5,6 M10,9.5 V17.5" />
+        </Button>
+        <Button x:Name="TerminalButton" Classes="flat icon">
+          <Path Data="M2,3.5 H18 V16.5 H2 Z M5,7.5 L8,10 L5,12.5 M10,13 H14.5" />
+        </Button>
+        <Button x:Name="ConnectButton" Classes="flat icon">
+          <Path Data="M3,3 H17 V8.5 H3 Z M3,11.5 H17 V17 H3 Z M6,5.75 H6.1 M6,14.25 H6.1 M10,5.75 H14 M10,14.25 H14" />
+        </Button>
+      </StackPanel>
+    </DockPanel>
+    <UniformGrid x:Name="KeyBar" DockPanel.Dock="Bottom" Rows="1" Margin="6,0,6,6" />
+    <v:CommandLine x:Name="CommandBar" DockPanel.Dock="Bottom" />
+    <v:TerminalPanel x:Name="Terminals" DockPanel.Dock="Bottom" IsVisible="False" />
+    <ItemsControl x:Name="JobsView" DockPanel.Dock="Bottom">
+      <ItemsControl.ItemTemplate>
+        <DataTemplate DataType="vm:JobVm">
+          <Border Background="{DynamicResource Surface}"
+                  BorderBrush="{DynamicResource Line}"
+                  BorderThickness="1"
+                  CornerRadius="5"
+                  Margin="8,0,8,6"
+                  Padding="12,7">
+            <DockPanel>
+              <Button DockPanel.Dock="Right" Content="{s:T 'Zrušit'}" Command="{Binding CancelCommand}" Focusable="False" />
+              <StackPanel Margin="0,0,14,0" Spacing="4">
+                <DockPanel>
+                  <TextBlock Classes="muted" DockPanel.Dock="Right" Text="{Binding Detail}" />
+                  <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                </DockPanel>
+                <ProgressBar Value="{Binding Percent}" IsIndeterminate="{Binding IsIndeterminate}" />
+              </StackPanel>
+            </DockPanel>
+          </Border>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+    <Grid x:Name="Body" Margin="8,2,8,6" ColumnDefinitions="220,6,*,6,*">
+      <Border x:Name="Sidebar"
+              Background="{DynamicResource Surface}"
+              BorderBrush="{DynamicResource Line}"
+              BorderThickness="1"
+              CornerRadius="5"
+              ClipToBounds="True">
+        <TreeView x:Name="FolderTree" />
+      </Border>
+      <GridSplitter x:Name="SideSplitter" Grid.Column="1" Background="Transparent" Focusable="False" />
+      <v:PanelView x:Name="Left" Grid.Column="2" />
+      <GridSplitter x:Name="PanelSplitter" Grid.Column="3" Background="Transparent" Focusable="False" />
+      <v:PanelView x:Name="Right" Grid.Column="4" />
+    </Grid>
+  </DockPanel>
+</Window>

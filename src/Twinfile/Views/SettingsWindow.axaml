@@ -1,0 +1,133 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:s="using:Twinfile.App.Services"
+        x:Class="Twinfile.App.Views.SettingsWindow"
+        Title="{s:T 'Nastavení'}"
+        Width="700"
+        Height="620"
+        MinWidth="520"
+        MinHeight="360"
+        ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner">
+  <Window.Styles>
+    <Style Selector="TabItem">
+      <Setter Property="FontSize" Value="14" />
+    </Style>
+    <Style Selector="StackPanel.page">
+      <Setter Property="Margin" Value="8,12,12,16" />
+      <Setter Property="Spacing" Value="7" />
+    </Style>
+  </Window.Styles>
+  <DockPanel>
+    <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="20,12">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8">
+          <Button x:Name="SaveButton" Classes="accent" Content="{s:T 'Uložit'}" IsDefault="True" />
+          <Button x:Name="CancelButton" Content="{s:T 'Zrušit'}" IsCancel="True" />
+        </StackPanel>
+        <TextBlock x:Name="VersionText" Classes="muted" DockPanel.Dock="Left" VerticalAlignment="Center" Margin="0,0,14,0" />
+        <TextBlock x:Name="Problem"
+                   Foreground="#E5484D"
+                   TextWrapping="Wrap"
+                   VerticalAlignment="Center"
+                   Margin="0,0,14,0"
+                   IsVisible="False" />
+      </DockPanel>
+    </Border>
+    <TabControl x:Name="Pages" Margin="10,6">
+      <TabItem Header="{s:T 'Obecné'}">
+        <ScrollViewer>
+          <StackPanel Classes="page">
+            <TextBlock Text="{s:T 'Jazyk'}" />
+            <ComboBox x:Name="LanguageBox" MinWidth="240" />
+            <TextBlock Text="{s:T 'Psaní písmen v panelu'}" Margin="0,8,0,0" />
+            <ComboBox x:Name="TypingBox" MinWidth="240" />
+            <CheckBox x:Name="HiddenBox" Content="{s:T 'Zobrazovat skryté soubory'}" Margin="0,10,0,0" />
+            <CheckBox x:Name="ConfirmCopyBox" Content="{s:T 'Ptát se před kopírováním a přesunem'}" />
+            <CheckBox x:Name="ConfirmRecycleBox" Content="{s:T 'Ptát se před smazáním do koše'}" />
+            <TextBlock Classes="muted" Text="{s:T 'Trvalé smazání a přepsání souboru se potvrzuje vždycky.'}" TextWrapping="Wrap" />
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+      <TabItem Header="{s:T 'Vzhled'}">
+        <ScrollViewer>
+          <StackPanel Classes="page">
+            <TextBlock Text="{s:T 'Motiv'}" />
+            <WrapPanel x:Name="ThemePanel" ItemSpacing="10" LineSpacing="10" />
+            <TextBlock Text="{s:T 'Velikost písma v seznamech'}" Margin="0,12,0,0" />
+            <NumericUpDown x:Name="FontBox"
+                           Minimum="10"
+                           Maximum="22"
+                           Increment="1"
+                           FormatString="0"
+                           Width="130"
+                           HorizontalAlignment="Left" />
+            <TextBlock Text="{s:T 'Barvy terminálu a příkazové řádky'}" FontWeight="DemiBold" Margin="0,14,0,0" />
+            <ComboBox x:Name="SchemeBox" MinWidth="240" />
+            <StackPanel x:Name="CustomColors" Orientation="Horizontal" Spacing="10">
+              <TextBlock Text="{s:T 'Pozadí'}" VerticalAlignment="Center" />
+              <ColorPicker x:Name="BackPicker" IsAlphaEnabled="False" IsAlphaVisible="False" />
+              <TextBlock Text="{s:T 'Písmo'}" VerticalAlignment="Center" Margin="8,0,0,0" />
+              <ColorPicker x:Name="InkPicker" IsAlphaEnabled="False" IsAlphaVisible="False" />
+            </StackPanel>
+            <Border x:Name="SchemeSample"
+                    CornerRadius="5"
+                    Padding="12,8"
+                    BorderBrush="{DynamicResource Line}"
+                    BorderThickness="1"
+                    MaxWidth="420"
+                    HorizontalAlignment="Left">
+              <TextBlock x:Name="SchemeText"
+                         Text="C:\Projekty&gt; git status&#10;On branch main"
+                         FontFamily="Cascadia Mono, Consolas, DejaVu Sans Mono, monospace" />
+            </Border>
+            <TextBlock Text="{s:T 'Boční panel'}" FontWeight="DemiBold" Margin="0,14,0,0" />
+            <CheckBox x:Name="CommanderSidebarBox" Content="{s:T 'Zobrazit v rozložení Commander'}" />
+            <CheckBox x:Name="ExplorerSidebarBox" Content="{s:T 'Zobrazit v rozložení Explorer'}" />
+            <TextBlock Classes="muted" Text="{s:T 'Co v něm má být:'}" Margin="0,4,0,0" />
+            <CheckBox x:Name="QuickBox" Content="{s:T 'Rychlý přístup'}" />
+            <CheckBox x:Name="ComputerBox" Content="{s:T 'Tento počítač (strom složek)'}" />
+            <CheckBox x:Name="ServersBox" Content="{s:T 'Servery'}" />
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+      <TabItem Header="{s:T 'Programy'}">
+        <ScrollViewer>
+          <StackPanel Classes="page">
+            <TextBlock Text="{s:T 'Zobrazit (F3)'}" />
+            <DockPanel>
+              <Button x:Name="ViewerBrowse" DockPanel.Dock="Right" Content="{s:T 'Vybrat…'}" Margin="6,0,0,0" />
+              <TextBox x:Name="ViewerText" PlaceholderText="{s:T 'Vestavěný prohlížeč'}" />
+            </DockPanel>
+            <TextBlock Text="{s:T 'Upravit (F4)'}" Margin="0,8,0,0" />
+            <DockPanel>
+              <Button x:Name="EditorBrowse" DockPanel.Dock="Right" Content="{s:T 'Vybrat…'}" Margin="6,0,0,0" />
+              <TextBox x:Name="EditorText" />
+            </DockPanel>
+            <TextBlock Text="{s:T 'Upravit v jiném programu podle přípony'}" Margin="0,8,0,0" />
+            <StackPanel x:Name="Rules" Spacing="6" />
+            <Button x:Name="AddRule" Content="{s:T 'Přidat příponu'}" />
+            <TextBlock Text="{s:T 'Příkazová řádka'}" FontWeight="DemiBold" Margin="0,14,0,0" />
+            <CheckBox x:Name="CommandLineBox" Content="{s:T 'Zobrazit v rozložení Commander'}" />
+            <TextBlock Text="{s:T 'Spouštět příkazy v'}" />
+            <ComboBox x:Name="ShellBox" MinWidth="240" />
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+      <TabItem x:Name="ShortcutsPage" Header="{s:T 'Zkratky'}">
+        <DockPanel Margin="8,12,0,0">
+          <DockPanel DockPanel.Dock="Top" Margin="0,0,12,8">
+            <Button x:Name="ResetShortcuts" DockPanel.Dock="Right" Content="{s:T 'Obnovit výchozí'}" />
+            <TextBlock Classes="muted"
+                       Text="{s:T 'Klikni na zkratku a stiskni novou. Esc změnu zruší.'}"
+                       TextWrapping="Wrap"
+                       VerticalAlignment="Center" />
+          </DockPanel>
+          <ScrollViewer>
+            <StackPanel x:Name="ShortcutRows" Spacing="3" Margin="0,0,14,12" />
+          </ScrollViewer>
+        </DockPanel>
+      </TabItem>
+    </TabControl>
+  </DockPanel>
+</Window>

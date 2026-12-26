@@ -1,0 +1,47 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:s="using:Twinfile.App.Services"
+             x:Class="Twinfile.App.Views.CommandLine">
+  <DockPanel Margin="8,0,8,5">
+    <DockPanel DockPanel.Dock="Bottom">
+      <TextBlock x:Name="Prompt"
+                 Classes="muted"
+                 DockPanel.Dock="Left"
+                 VerticalAlignment="Center"
+                 Margin="4,0,8,0"
+                 MaxWidth="420"
+                 TextTrimming="PathSegmentEllipsis"
+                 FontFamily="Cascadia Mono, Consolas, DejaVu Sans Mono, monospace" />
+      <Button x:Name="StopButton"
+              DockPanel.Dock="Right"
+              Content="{s:T 'Zastavit'}"
+              Margin="6,0,0,0"
+              IsVisible="False"
+              Focusable="False" />
+      <TextBox x:Name="Input"
+               FontFamily="Cascadia Mono, Consolas, DejaVu Sans Mono, monospace"
+               AutomationProperties.Name="{s:T 'Příkazová řádka'}" />
+    </DockPanel>
+    <Border x:Name="OutputPanel"
+            IsVisible="False"
+            Height="220"
+            Margin="0,0,0,5"
+            BorderBrush="{DynamicResource Line}"
+            BorderThickness="1"
+            CornerRadius="5"
+            ClipToBounds="True"
+            Background="{DynamicResource Surface}">
+      <Panel>
+        <Panel x:Name="Host" />
+        <Button x:Name="HideButton"
+                Classes="flat"
+                Content="×"
+                HorizontalAlignment="Right"
+                VerticalAlignment="Top"
+                Margin="0,2,20,0"
+                ToolTip.Tip="{s:T 'Skrýt výstup (Esc)'}"
+                AutomationProperties.Name="{s:T 'Skrýt výstup (Esc)'}" />
+      </Panel>
+    </Border>
+  </DockPanel>
+</UserControl>

@@ -1,0 +1,33 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:s="using:Twinfile.App.Services"
+        x:Class="Twinfile.App.Views.ViewerWindow"
+        Width="980"
+        Height="680"
+        WindowStartupLocation="CenterOwner">
+  <DockPanel>
+    <DockPanel DockPanel.Dock="Top" Margin="8,6">
+      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="4">
+        <TextBox x:Name="SearchBox" Width="240" PlaceholderText="{s:T 'Hledat (Ctrl+F)'}" />
+        <CheckBox x:Name="CaseBox" Content="Aa" ToolTip.Tip="{s:T 'Rozlišovat velikost písmen'}" />
+        <Button x:Name="FindButton" Content="{s:T 'Další (F3)'}" />
+      </StackPanel>
+      <StackPanel Orientation="Horizontal" Spacing="4">
+        <ToggleButton x:Name="HexButton" Content="Hex" ToolTip.Tip="{s:T 'Šestnáctkové zobrazení (H)'}" Focusable="False" />
+        <ToggleButton x:Name="WrapButton"
+                      Content="{s:T 'Zalamovat'}"
+                      IsChecked="True"
+                      ToolTip.Tip="{s:T 'Zalamovat řádky (W)'}"
+                      Focusable="False" />
+        <ComboBox x:Name="EncodingBox" MinWidth="140" AutomationProperties.Name="{s:T 'Kódování'}" />
+      </StackPanel>
+    </DockPanel>
+    <Border DockPanel.Dock="Bottom" Padding="12,5">
+      <DockPanel>
+        <TextBlock x:Name="Message" Classes="muted" DockPanel.Dock="Right" />
+        <TextBlock x:Name="PositionText" Classes="muted" />
+      </DockPanel>
+    </Border>
+    <Panel x:Name="Host" />
+  </DockPanel>
+</Window>

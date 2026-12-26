@@ -1,0 +1,453 @@
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.IO;
+using System.Runtime.InteropServices;
+using Avalonia.Controls;
+
+namespace Twinfile.App.Services;
+
+public static class WindowsShell
+{
+	private sealed class NativeMenu : IDisposable
+	{
+		private readonly TopLevel _owner;
+
+		private readonly string _directory;
+
+		private readonly List<nint> _pidls = new List<nint>();
+
+		private readonly nint _menu;
+
+		private readonly IContextMenu _shell;
+
+		public NativeMenu(TopLevel owner, IReadOnlyList<string> paths, bool extended)
+		{
+			_owner = owner;
+			_directory = Path.GetDirectoryName(paths[0]) ?? paths[0];
+			_menu = CreatePopupMenu();
+			try
+			{
+				IShellFolder shellFolder = null;
+				nint[] array = new nint[paths.Count];
+				Guid id = typeof(IShellFolder).GUID;
+				for (int i = 0; i < paths.Count; i++)
+				{
+					Check(SHParseDisplayName(paths[i], IntPtr.Zero, out var pidl, 0u, out var _));
+					_pidls.Add(pidl);
+					Check(SHBindToParent(pidl, ref id, out IShellFolder folder, out array[i]));
+					if (shellFolder == null)
+					{
+						shellFolder = folder;
+					}
+				}
+				Guid id2 = typeof(IContextMenu).GUID;
+				Check(shellFolder.GetUIObjectOf(Handle(owner), (uint)array.Length, array, ref id2, IntPtr.Zero, out object result2));
+				_shell = (IContextMenu)result2;
+				int num = _shell.QueryContextMenu(_menu, 0u, 1u, 32767u, (uint)(0x10 | (extended ? 256 : 0)));
+				if (num < 0)
+				{
+					Marshal.ThrowExceptionForHR(num);
+				}
+			}
+			catch
+			{
+				Dispose();
+				throw;
+			}
+		}
+
+		public bool Show()
+		{
+			nint num = Handle(_owner);
+			GetCursorPos(out var point);
+			Win32Properties.AddWndProcHookCallback(_owner, OnMessage);
+			uint num2;
+			try
+			{
+				SetForegroundWindow(num);
+				num2 = TrackPopupMenuEx(_menu, 258u, point.X, point.Y, num, IntPtr.Zero);
+			}
+			finally
+			{
+				Win32Properties.RemoveWndProcHookCallback(_owner, OnMessage);
+			}
+			if (num2 == 0)
+			{
+				return false;
+			}
+			if (Verb(num2 - 1) == "rename")
+			{
+				return true;
+			}
+			Invoke((nint)(num2 - 1), point);
+			return false;
+		}
+
+		public void InvokeVerb(string verb)
+		{
+			nint num = Marshal.StringToHGlobalAnsi(verb);
+			try
+			{
+				Invoke(num, default, verb);
+			}
+			finally
+			{
+				Marshal.FreeHGlobal(num);
+			}
+		}
+
+		private void Invoke(nint verb, NativePoint at, string? name = null)
+		{
+			nint num = ((name == null) ? verb : Marshal.StringToHGlobalUni(name));
+			try
+			{
+				InvokeInfo info = new InvokeInfo
+				{
+					Size = Marshal.SizeOf<InvokeInfo>(),
+					Mask = (uint)(0x4000 | ((name == null) ? 536870912 : 0)),
+					Window = Handle(_owner),
+					Verb = verb,
+					VerbWide = num,
+					Directory = _directory,
+					DirectoryWide = _directory,
+					Show = 1,
+					At = at
+				};
+				int num2 = _shell.InvokeCommand(ref info);
+				bool flag = num2 < 0;
+				if (flag)
+				{
+					bool flag2 = ((num2 == -2147467260 || num2 == -2147023673) ? true : false);
+					flag = !flag2;
+				}
+				if (flag)
+				{
+					Marshal.ThrowExceptionForHR(num2);
+				}
+			}
+			finally
+			{
+				if (name != null)
+				{
+					Marshal.FreeHGlobal(num);
+				}
+			}
+		}
+
+		private string Verb(uint index)
+		{
+			nint num = Marshal.AllocHGlobal(520);
+			try
+			{
+				Marshal.WriteInt16(num, 0);
+				return (_shell.GetCommandString((nint)index, 4u, IntPtr.Zero, num, 260u) == 0) ? (Marshal.PtrToStringUni(num) ?? "") : "";
+			}
+			finally
+			{
+				Marshal.FreeHGlobal(num);
+			}
+		}
+
+		private nint OnMessage(nint window, uint message, nint w, nint l, ref bool handled)
+		{
+			if ((message - 43 > 1 && message != 279 && message != 288) || 1 == 0)
+			{
+				return IntPtr.Zero;
+			}
+			if (_shell is IContextMenu3 contextMenu)
+			{
+				if (contextMenu.HandleMenuMsg2(message, w, l, out var result) != 0)
+				{
+					return IntPtr.Zero;
+				}
+				handled = true;
+				return message switch
+				{
+					279u => IntPtr.Zero, 
+					288u => result, 
+					_ => 1, 
+				};
+			}
+			if (_shell is IContextMenu2 contextMenu2 && message != 288 && contextMenu2.HandleMenuMsg(message, w, l) == 0)
+			{
+				handled = true;
+				if (message != 279)
+				{
+					return 1;
+				}
+				return IntPtr.Zero;
+			}
+			return IntPtr.Zero;
+		}
+
+		public void Dispose()
+		{
+			DestroyMenu(_menu);
+			foreach (nint pidl in _pidls)
+			{
+				Marshal.FreeCoTaskMem(pidl);
+			}
+			_pidls.Clear();
+		}
+
+		private static void Check(int code)
+		{
+			if (code < 0)
+			{
+				Marshal.ThrowExceptionForHR(code);
+			}
+		}
+	}
+
+	private struct NativePoint
+	{
+		public int X;
+
+		public int Y;
+	}
+
+	[StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+	private struct ShellExecuteInfo
+	{
+		public int Size;
+
+		public uint Mask;
+
+		public nint Window;
+
+		[MarshalAs(UnmanagedType.LPWStr)]
+		public string? Verb;
+
+		[MarshalAs(UnmanagedType.LPWStr)]
+		public string? File;
+
+		[MarshalAs(UnmanagedType.LPWStr)]
+		public string? Parameters;
+
+		[MarshalAs(UnmanagedType.LPWStr)]
+		public string? Directory;
+
+		public int Show;
+
+		public nint Instance;
+
+		public nint IdList;
+
+		[MarshalAs(UnmanagedType.LPWStr)]
+		public string? Class;
+
+		public nint ClassKey;
+
+		public uint HotKey;
+
+		public nint Icon;
+
+		public nint Process;
+	}
+
+	private struct InvokeInfo
+	{
+		public int Size;
+
+		public uint Mask;
+
+		public nint Window;
+
+		public nint Verb;
+
+		[MarshalAs(UnmanagedType.LPStr)]
+		public string? Parameters;
+
+		[MarshalAs(UnmanagedType.LPStr)]
+		public string? Directory;
+
+		public int Show;
+
+		public uint HotKey;
+
+		public nint Icon;
+
+		[MarshalAs(UnmanagedType.LPStr)]
+		public string? Title;
+
+		public nint VerbWide;
+
+		[MarshalAs(UnmanagedType.LPWStr)]
+		public string? ParametersWide;
+
+		[MarshalAs(UnmanagedType.LPWStr)]
+		public string? DirectoryWide;
+
+		[MarshalAs(UnmanagedType.LPWStr)]
+		public string? TitleWide;
+
+		public NativePoint At;
+	}
+
+	[ComImport]
+	[Guid("000214E6-0000-0000-C000-000000000046")]
+	[InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+	private interface IShellFolder
+	{
+		[PreserveSig]
+		int ParseDisplayName(nint window, nint context, nint name, nint eaten, nint pidl, nint attributes);
+
+		[PreserveSig]
+		int EnumObjects(nint window, int flags, nint result);
+
+		[PreserveSig]
+		int BindToObject(nint pidl, nint context, nint id, nint result);
+
+		[PreserveSig]
+		int BindToStorage(nint pidl, nint context, nint id, nint result);
+
+		[PreserveSig]
+		int CompareIDs(nint param, nint first, nint second);
+
+		[PreserveSig]
+		int CreateViewObject(nint window, nint id, nint result);
+
+		[PreserveSig]
+		int GetAttributesOf(uint count, nint pidls, nint attributes);
+
+		[PreserveSig]
+		int GetUIObjectOf(nint window, uint count, [MarshalAs(UnmanagedType.LPArray)] nint[] pidls, ref Guid id, nint reserved, [MarshalAs(UnmanagedType.IUnknown)] out object result);
+	}
+
+	[ComImport]
+	[Guid("000214E4-0000-0000-C000-000000000046")]
+	[InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+	private interface IContextMenu
+	{
+		[PreserveSig]
+		int QueryContextMenu(nint menu, uint index, uint first, uint last, uint flags);
+
+		[PreserveSig]
+		int InvokeCommand(ref InvokeInfo info);
+
+		[PreserveSig]
+		int GetCommandString(nint id, uint type, nint reserved, nint buffer, uint length);
+	}
+
+	[ComImport]
+	[Guid("000214F4-0000-0000-C000-000000000046")]
+	[InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+	private interface IContextMenu2
+	{
+		[PreserveSig]
+		int QueryContextMenu(nint menu, uint index, uint first, uint last, uint flags);
+
+		[PreserveSig]
+		int InvokeCommand(ref InvokeInfo info);
+
+		[PreserveSig]
+		int GetCommandString(nint id, uint type, nint reserved, nint buffer, uint length);
+
+		[PreserveSig]
+		int HandleMenuMsg(uint message, nint w, nint l);
+	}
+
+	[ComImport]
+	[Guid("BCFCE0A0-EC17-11D0-8D10-00A0C90F2719")]
+	[InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+	private interface IContextMenu3
+	{
+		[PreserveSig]
+		int QueryContextMenu(nint menu, uint index, uint first, uint last, uint flags);
+
+		[PreserveSig]
+		int InvokeCommand(ref InvokeInfo info);
+
+		[PreserveSig]
+		int GetCommandString(nint id, uint type, nint reserved, nint buffer, uint length);
+
+		[PreserveSig]
+		int HandleMenuMsg(uint message, nint w, nint l);
+
+		[PreserveSig]
+		int HandleMenuMsg2(uint message, nint w, nint l, out nint result);
+	}
+
+	private const uint FirstId = 1u;
+
+	private const uint LastId = 32767u;
+
+	public static void ShowProperties(TopLevel owner, IReadOnlyList<string> paths)
+	{
+		if (paths.Count == 1)
+		{
+			Execute(owner, paths[0], "properties");
+			return;
+		}
+		using NativeMenu nativeMenu = new NativeMenu(owner, paths, extended: false);
+		nativeMenu.InvokeVerb("properties");
+	}
+
+	public static void OpenWith(TopLevel owner, string path)
+	{
+		Execute(owner, path, "openas");
+	}
+
+	public static void RunAsAdministrator(TopLevel owner, string path)
+	{
+		Execute(owner, path, "runas");
+	}
+
+	private static void Execute(TopLevel owner, string path, string verb)
+	{
+		ShellExecuteInfo info = new ShellExecuteInfo
+		{
+			Size = Marshal.SizeOf<ShellExecuteInfo>(),
+			Mask = 16396u,
+			Window = Handle(owner),
+			Verb = verb,
+			File = path,
+			Directory = Path.GetDirectoryName(path),
+			Show = 1
+		};
+		if (!ShellExecuteExW(ref info))
+		{
+			int lastWin32Error = Marshal.GetLastWin32Error();
+			if (lastWin32Error != 1223)
+			{
+				throw new Win32Exception(lastWin32Error);
+			}
+		}
+	}
+
+	public static bool ShowMenu(TopLevel owner, IReadOnlyList<string> paths, bool extended)
+	{
+		using NativeMenu nativeMenu = new NativeMenu(owner, paths, extended);
+		return nativeMenu.Show();
+	}
+
+	private static nint Handle(TopLevel owner)
+	{
+		return owner.TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
+	}
+
+	[DllImport("shell32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+	private static extern bool ShellExecuteExW(ref ShellExecuteInfo info);
+
+	[DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+	private static extern int SHParseDisplayName(string name, nint context, out nint pidl, uint attributes, out uint result);
+
+	[DllImport("shell32.dll")]
+	private static extern int SHBindToParent(nint pidl, ref Guid id, [MarshalAs(UnmanagedType.Interface)] out IShellFolder folder, out nint child);
+
+	[DllImport("user32.dll")]
+	private static extern nint CreatePopupMenu();
+
+	[DllImport("user32.dll")]
+	private static extern bool DestroyMenu(nint menu);
+
+	[DllImport("user32.dll")]
+	private static extern uint TrackPopupMenuEx(nint menu, uint flags, int x, int y, nint window, nint parameters);
+
+	[DllImport("user32.dll")]
+	private static extern bool GetCursorPos(out NativePoint point);
+
+	[DllImport("user32.dll")]
+	private static extern bool SetForegroundWindow(nint window);
+}

@@ -1,0 +1,493 @@
+using System;
+using System.CodeDom.Compiler;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Threading.Tasks;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Data;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Markup.Xaml;
+using Avalonia.Markup.Xaml.MarkupExtensions;
+using Avalonia.Media;
+using Avalonia.Media.Immutable;
+using Avalonia.Platform.Storage;
+using Avalonia.Styling;
+using Twinfile.App.Controls;
+using Twinfile.App.Services;
+using Twinfile.Core.Localization;
+using Twinfile.Core.Operations;
+
+namespace Twinfile.App.Views;
+
+public partial class SettingsWindow : Window
+{
+	private readonly AppState _state;
+
+	private readonly Dictionary<string, string> _shortcuts;
+
+	private string _theme;
+
+	private bool _saved;
+
+	private string SchemeId => TerminalScheme.All[Math.Max(0, SchemeBox.SelectedIndex)].Id;
+
+	public SettingsWindow()
+		: this(new AppState(Path.Combine(Path.GetTempPath(), "Twinfile-design")))
+	{
+	}
+
+	public SettingsWindow(AppState state)
+	{
+		SettingsWindow settingsWindow = this;
+		_state = state;
+		InitializeComponent();
+		VersionText.Text = "Twinfile " + AppInfo.Version;
+		Settings s = state.Settings;
+		LanguageBox.ItemsSource = L.Available.Select(((string Code, string Name) a) => a.Name).Prepend(L.T("Podle systému")).ToList();
+		LanguageBox.SelectedIndex = L.Available.ToList().FindIndex(((string Code, string Name) a) => a.Code == s.Language) + 1;
+		_theme = (ColorTheme.All.Any((ColorTheme t) => t.Id == s.Theme) ? s.Theme : "Default");
+		BuildThemes();
+		FontBox.Value = (decimal)s.FontSize;
+		FontBox.ValueChanged += (object? _, NumericUpDownValueChangedEventArgs _) =>
+		{
+			settingsWindow.Preview();
+		};
+		Closed += (object? _, EventArgs _) =>
+		{
+			if (!settingsWindow._saved)
+			{
+				Preview(s.Theme, s.FontSize);
+			}
+		};
+		_shortcuts = Shortcuts.All.ToDictionary((CommandInfo c) => c.Id, (CommandInfo c) => state.Shortcuts.Get(c.Id));
+		BuildShortcuts();
+		ResetShortcuts.Click += (object? _, RoutedEventArgs _) =>
+		{
+			foreach (CommandInfo item in Shortcuts.All)
+			{
+				settingsWindow._shortcuts[item.Id] = item.Default;
+			}
+			settingsWindow.BuildShortcuts();
+		};
+		TypingBox.ItemsSource = new string[3]
+		{
+			L.T("Skočí na soubor (rychlé hledání)"),
+			L.T("Filtruje seznam"),
+			L.T("Píše do příkazové řádky")
+		};
+		TypingBox.SelectedIndex = (int)s.Typing;
+		HiddenBox.IsChecked = s.ShowHidden;
+		CommanderSidebarBox.IsChecked = s.CommanderSidebar;
+		ExplorerSidebarBox.IsChecked = s.ExplorerSidebar;
+		QuickBox.IsChecked = s.ShowQuickAccess;
+		ComputerBox.IsChecked = s.ShowComputer;
+		ServersBox.IsChecked = s.ShowServers;
+		ViewerText.Text = s.Viewer;
+		EditorText.Text = s.Editor;
+		EditorText.PlaceholderText = (OperatingSystem.IsWindows() ? L.T("Poznámkový blok") : L.T("Výchozí program v systému"));
+		ConfirmCopyBox.IsChecked = s.ConfirmCopy;
+		ConfirmRecycleBox.IsChecked = s.ConfirmRecycle;
+		SchemeBox.ItemsSource = TerminalScheme.All.Select((TerminalScheme t) => L.T(t.Name)).ToList();
+		SchemeBox.SelectedIndex = Math.Max(0, TerminalScheme.All.ToList().FindIndex((TerminalScheme t) => t.Id == s.TerminalScheme));
+		BackPicker.Color = (Color.TryParse(s.TerminalBack, out var color) ? color : Colors.Black);
+		InkPicker.Color = (Color.TryParse(s.TerminalInk, out var color2) ? color2 : Colors.White);
+		SchemeBox.SelectionChanged += (object? _, SelectionChangedEventArgs _) =>
+		{
+			settingsWindow.ShowScheme();
+		};
+		BackPicker.ColorChanged += (object? _, ColorChangedEventArgs _) =>
+		{
+			settingsWindow.ShowScheme();
+		};
+		InkPicker.ColorChanged += (object? _, ColorChangedEventArgs _) =>
+		{
+			settingsWindow.ShowScheme();
+		};
+		ShowScheme();
+		CommandLineBox.IsChecked = s.ShowCommandLine;
+		ShellBox.ItemsSource = Shell.Available.Select(Shell.Name).ToList();
+		ShellBox.SelectedIndex = Math.Max(0, Shell.Available.ToList().IndexOf(s.Shell));
+		foreach (EditorRule editorRule in s.EditorRules)
+		{
+			AddRuleRow(editorRule);
+		}
+		ViewerBrowse.Click += async (object? _, RoutedEventArgs _) =>
+		{
+			await settingsWindow.BrowseAsync(settingsWindow.ViewerText);
+		};
+		EditorBrowse.Click += async (object? _, RoutedEventArgs _) =>
+		{
+			await settingsWindow.BrowseAsync(settingsWindow.EditorText);
+		};
+		AddRule.Click += (object? _, RoutedEventArgs _) =>
+		{
+			settingsWindow.AddRuleRow(new EditorRule()).Focus();
+		};
+		SaveButton.Click += (object? _, RoutedEventArgs _) =>
+		{
+			settingsWindow.Save();
+		};
+		CancelButton.Click += (object? _, RoutedEventArgs _) =>
+		{
+			settingsWindow.Close(false);
+		};
+	}
+
+	private void Preview()
+	{
+		Preview(_theme, (double)(FontBox.Value ?? 13m));
+	}
+
+	private static void Preview(string theme, double fontSize)
+	{
+		RowCanvas.FontSizeSetting = fontSize;
+		ColorTheme.Apply(theme);
+	}
+
+	private void BuildThemes()
+	{
+		foreach (string id in ColorTheme.All.Select((ColorTheme t) => t.Id).Prepend("Default"))
+		{
+			ColorTheme colorTheme = ColorTheme.Resolve(id);
+			Border item = new Border
+			{
+				Width = 142.0,
+				Background = B(colorTheme.Back),
+				BorderBrush = B(colorTheme.Line),
+				BorderThickness = new Thickness(1.0),
+				CornerRadius = new CornerRadius(4.0),
+				ClipToBounds = true,
+				Child = new StackPanel
+				{
+					Children = 
+					{
+						(Control)Line(L.T("Dokumenty"), colorTheme.Folder),
+						(Control)Line("smlouva.pdf", colorTheme.Ink, colorTheme.Selection),
+						(Control)Line("faktura.xlsx", colorTheme.Marked),
+						(Control)Line("12 kB", colorTheme.Muted)
+					}
+				}
+			};
+			RadioButton choice = new RadioButton
+			{
+				GroupName = "theme",
+				IsChecked = (id == _theme),
+				Tag = id,
+				Content = new StackPanel
+				{
+					Spacing = 5.0,
+					Children = 
+					{
+						(Control)item,
+						(Control)new TextBlock
+						{
+							Text = ((id == "Default") ? L.T("Podle systému") : L.T(colorTheme.Name))
+						}
+					}
+				}
+			};
+			choice.IsCheckedChanged += (object? _, RoutedEventArgs _) =>
+			{
+				if (choice.IsChecked == true)
+				{
+					_theme = id;
+					Preview();
+					ShowScheme();
+				}
+			};
+			ThemePanel.Children.Add(choice);
+		}
+		static IBrush B(string c)
+		{
+			return new SolidColorBrush(Color.Parse(c));
+		}
+		static TextBlock Line(string text, string color, string? back = null)
+		{
+			return new TextBlock
+			{
+				Text = text,
+				Foreground = B(color),
+				Background = ((back == null) ? null : B(back)),
+				FontSize = 11.0,
+				Padding = new Thickness(6.0, 1.0)
+			};
+		}
+	}
+
+	private static string Hex(Color c)
+	{
+		return $"#{c.R:X2}{c.G:X2}{c.B:X2}";
+	}
+
+	private void ShowScheme()
+	{
+		CustomColors.IsVisible = SchemeId == "Custom";
+		TerminalScheme terminalScheme = TerminalScheme.Resolve(SchemeId, Hex(BackPicker.Color), Hex(InkPicker.Color));
+		SchemeSample.Background = (((object)terminalScheme == null) ? Palette.Current.Back : Brush.Parse(terminalScheme.Back));
+		SchemeText.Foreground = (((object)terminalScheme == null) ? Palette.Current.Ink : Brush.Parse(terminalScheme.Ink));
+	}
+
+	private void BuildShortcuts()
+	{
+		ShortcutRows.Children.Clear();
+		ShortcutScope[] values = Enum.GetValues<ShortcutScope>();
+		foreach (ShortcutScope scope in values)
+		{
+			Avalonia.Controls.Controls children = ShortcutRows.Children;
+			TextBlock textBlock = new TextBlock();
+			TextBlock textBlock2 = textBlock;
+			textBlock2.Text = scope switch
+			{
+				ShortcutScope.Main => L.T("Hlavní okno"), 
+				ShortcutScope.Compare => L.T("Porovnání složek"), 
+				_ => L.T("Porovnání souborů"), 
+			};
+			textBlock.FontWeight = FontWeight.DemiBold;
+			textBlock.Margin = new Thickness(0.0, 10.0, 0.0, 4.0);
+			children.Add(textBlock);
+			foreach (CommandInfo item in Shortcuts.All.Where((CommandInfo c) => c.Scope == scope))
+			{
+				ShortcutRows.Children.Add(ShortcutRow(item));
+			}
+		}
+	}
+
+	private Grid ShortcutRow(CommandInfo command)
+	{
+		TextBlock item = new TextBlock
+		{
+			Text = L.T(command.Name),
+			VerticalAlignment = VerticalAlignment.Center
+		};
+		Button keys = new Button
+		{
+			Width = 170.0,
+			HorizontalContentAlignment = HorizontalAlignment.Center,
+			Tag = command.Id
+		};
+		Button button = new Button
+		{
+			Content = "×",
+			Margin = new Thickness(6.0, 0.0, 0.0, 0.0)
+		};
+		ToolTip.SetTip(button, L.T("Bez zkratky"));
+		bool capturing = false;
+		Show();
+		keys.Click += (object? _, RoutedEventArgs _) =>
+		{
+			capturing = true;
+			keys.Content = L.T("Stiskni klávesy…");
+		};
+		keys.LostFocus += (object? _, FocusChangedEventArgs _) =>
+		{
+			Show();
+		};
+		keys.AddHandler(InputElement.KeyDownEvent, (object? _, KeyEventArgs e) =>
+		{
+			if (capturing)
+			{
+				e.Handled = true;
+				Key key = e.Key;
+				if (((uint)(key - 70) > 1u && (uint)(key - 116) > 5u && key != Key.System) || 1 == 0)
+				{
+					if (e.Key == Key.Escape)
+					{
+						Show();
+					}
+					else
+					{
+						string pressed = Shortcuts.Format(e.Key, e.KeyModifiers);
+						CommandInfo commandInfo = Shortcuts.All.FirstOrDefault((CommandInfo c) => c.Scope == command.Scope && c.Id != command.Id && _shortcuts[c.Id] == pressed);
+						string text = Shortcuts.Problem(command.Scope, pressed) ?? (((object)commandInfo == null) ? null : L.F($"{Shortcuts.Display(pressed)} už používá „{L.T(commandInfo.Name)}“. Nejdřív ji tam zruš."));
+						Problem.IsVisible = false;
+						if (text == null)
+						{
+							_shortcuts[command.Id] = pressed;
+						}
+						else
+						{
+							Fail(text);
+						}
+						Show();
+					}
+				}
+			}
+		}, RoutingStrategies.Tunnel);
+		button.Click += (object? _, RoutedEventArgs _) =>
+		{
+			_shortcuts[command.Id] = "";
+			Show();
+		};
+		Grid result = new Grid
+		{
+			ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"),
+			Children = 
+			{
+				(Control)item,
+				(Control)keys,
+				(Control)button
+			}
+		};
+		Grid.SetColumn(keys, 1);
+		Grid.SetColumn(button, 2);
+		return result;
+		void Show()
+		{
+			capturing = false;
+			Button button2 = keys;
+			string text = _shortcuts[command.Id];
+			button2.Content = ((text != null && text.Length > 0) ? Shortcuts.Display(text) : "–");
+		}
+	}
+
+	private TextBox AddRuleRow(EditorRule rule)
+	{
+		TextBox textBox = new TextBox
+		{
+			Text = rule.Extensions,
+			PlaceholderText = "png jpg",
+			Width = 130.0
+		};
+		TextBox program = new TextBox
+		{
+			Text = rule.Program,
+			PlaceholderText = L.T("Program"),
+			Margin = new Thickness(6.0, 0.0)
+		};
+		Button button = new Button
+		{
+			Content = L.T("Vybrat…")
+		};
+		Button button2 = new Button
+		{
+			Content = L.T("Odebrat"),
+			Margin = new Thickness(6.0, 0.0, 0.0, 0.0)
+		};
+		Grid row = new Grid
+		{
+			ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto"),
+			Tag = (textBox, program)
+		};
+		Control[] array = new Control[4] { textBox, program, button, button2 };
+		for (int i = 0; i < array.Length; i++)
+		{
+			Grid.SetColumn(array[i], i);
+			row.Children.Add(array[i]);
+		}
+		button.Click += async (object? _, RoutedEventArgs _) =>
+		{
+			await BrowseAsync(program);
+		};
+		button2.Click += (object? _, RoutedEventArgs _) =>
+		{
+			Rules.Children.Remove(row);
+		};
+		Rules.Children.Add(row);
+		return textBox;
+	}
+
+	private async Task BrowseAsync(TextBox target)
+	{
+		FilePickerOpenOptions filePickerOpenOptions = new FilePickerOpenOptions
+		{
+			Title = L.T("Vyber program")
+		};
+		if (OperatingSystem.IsWindows())
+		{
+			filePickerOpenOptions.FileTypeFilter = new FilePickerFileType[] { new FilePickerFileType(L.T("Programy"))
+			{
+				Patterns = new string[] { "*.exe" }
+			} };
+		}
+		IReadOnlyList<IStorageFile> readOnlyList = await StorageProvider.OpenFilePickerAsync(filePickerOpenOptions);
+		if (readOnlyList != null && readOnlyList.Count == 1)
+		{
+			IStorageFile item = readOnlyList[0];
+			string text = item.TryGetLocalPath();
+			if (text != null)
+			{
+				target.Text = text;
+			}
+		}
+	}
+
+	private static string? Program(TextBox box)
+	{
+		if (!string.IsNullOrWhiteSpace(box.Text))
+		{
+			return box.Text.Trim().Trim('"');
+		}
+		return null;
+	}
+
+	private void Save()
+	{
+		List<EditorRule> list = (from g in Rules.Children.OfType<Grid>()
+			select ((TextBox Extensions, TextBox Program))((TextBox, TextBox))g.Tag into r
+			select new EditorRule
+			{
+				Extensions = (r.Extensions.Text?.Trim() ?? ""),
+				Program = (Program(r.Program) ?? "")
+			} into r
+			where r.Extensions != "" || r.Program != ""
+			select r).ToList();
+		if (list.Any((EditorRule r) => r.Extensions == "" || r.Program == ""))
+		{
+			Fail(L.T("U každé výjimky vyplň přípony i program."));
+			return;
+		}
+		string text = list.Select((EditorRule r) => r.Program).Append(Program(ViewerText)).Append(Program(EditorText))
+			.OfType<string>()
+			.Select(Environment.ExpandEnvironmentVariables)
+			.FirstOrDefault((string p) => Path.IsPathRooted(p) && !File.Exists(p));
+		if (text != null)
+		{
+			Fail(L.F($"Program {text} neexistuje."));
+			return;
+		}
+		Settings settings = _state.Settings;
+		settings.Language = ((LanguageBox.SelectedIndex <= 0) ? "" : L.Available[LanguageBox.SelectedIndex - 1].Code);
+		settings.Theme = _theme;
+		settings.FontSize = (double)(FontBox.Value ?? 13m);
+		settings.Shortcuts = Shortcuts.All.Where((CommandInfo c) => _shortcuts[c.Id] != c.Default).ToDictionary((CommandInfo c) => c.Id, (CommandInfo c) => _shortcuts[c.Id]);
+		settings.Typing = (TypingMode)TypingBox.SelectedIndex;
+		settings.ShowHidden = HiddenBox.IsChecked == true;
+		settings.CommanderSidebar = CommanderSidebarBox.IsChecked == true;
+		settings.ExplorerSidebar = ExplorerSidebarBox.IsChecked == true;
+		settings.ShowQuickAccess = QuickBox.IsChecked == true;
+		settings.ShowComputer = ComputerBox.IsChecked == true;
+		settings.ShowServers = ServersBox.IsChecked == true;
+		settings.Viewer = Program(ViewerText);
+		settings.Editor = Program(EditorText);
+		settings.EditorRules = list;
+		settings.TerminalScheme = SchemeId;
+		Settings settings2 = settings;
+		string terminalBack = Hex(BackPicker.Color);
+		string terminalInk = Hex(InkPicker.Color);
+		settings2.TerminalBack = terminalBack;
+		settings.TerminalInk = terminalInk;
+		settings.ShowCommandLine = CommandLineBox.IsChecked == true;
+		settings.Shell = Shell.Available[ShellBox.SelectedIndex];
+		settings.ConfirmCopy = ConfirmCopyBox.IsChecked == true;
+		settings.ConfirmRecycle = ConfirmRecycleBox.IsChecked == true;
+		_saved = true;
+		_state.Save();
+		L.Use(settings.Language);
+		Close(true);
+	}
+
+	private void Fail(string message)
+	{
+		Problem.Text = message;
+		Problem.IsVisible = true;
+	}
+}

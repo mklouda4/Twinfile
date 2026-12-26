@@ -1,0 +1,82 @@
+using System;
+using System.CodeDom.Compiler;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Diagnostics.CodeAnalysis;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using CommunityToolkit.Mvvm.ComponentModel;
+using Twinfile.App.Services;
+using Twinfile.Core.FileSystems;
+
+namespace Twinfile.App.ViewModels;
+
+public sealed partial class PanelVm(AppState state) : ObservableObject
+{
+	public ObservableCollection<TabVm> Tabs { get; } = new ObservableCollection<TabVm>();
+
+	[ObservableProperty]
+	public partial TabVm? Tab { get; set; }
+
+	[ObservableProperty]
+	public partial bool IsActive { get; set; }
+
+	public AppState State => state;
+
+	public List<string> SavedPaths => (from p in Tabs.Select((TabVm t) => t.Place).Select((Place p) =>
+		{
+			while (true)
+			{
+				Place owner = p.Owner;
+				if ((object)owner == null)
+				{
+					break;
+				}
+				p = owner;
+			}
+			return p;
+		})
+		where p.Location.FileSystem is LocalFileSystem
+		select p.Location.Path).ToList();
+
+	public async Task RestoreAsync(IEnumerable<string> paths)
+	{
+		foreach (string item in paths.Where(Directory.Exists))
+		{
+			await AddTabAsync(new Place(new Location(LocalFileSystem.Instance, item)));
+		}
+		if (Tabs.Count == 0)
+		{
+			await AddTabAsync(new Place(new Location(LocalFileSystem.Instance, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile))));
+		}
+		Tab = Tabs[0];
+	}
+
+	public async Task AddTabAsync(Place place)
+	{
+		TabVm tabVm = new TabVm(state, place);
+		Tabs.Add(tabVm);
+		Tab = tabVm;
+		await tabVm.ReloadAsync();
+	}
+
+	public void CloseTab(TabVm tab)
+	{
+		if (Tabs.Count != 1)
+		{
+			int num = Tabs.IndexOf(tab);
+			if (Tab == tab)
+			{
+				Tab = Tabs[(num == Tabs.Count - 1) ? (num - 1) : (num + 1)];
+			}
+			Tabs.Remove(tab);
+			tab.Dispose();
+		}
+	}
+
+	public void CycleTab(int step)
+	{
+		Tab = Tabs[(Tabs.IndexOf(Tab) + step + Tabs.Count) % Tabs.Count];
+	}
+}

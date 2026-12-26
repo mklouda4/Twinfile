@@ -1,0 +1,55 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:s="using:Twinfile.App.Services"
+        x:Class="Twinfile.App.Views.SearchWindow"
+        Title="{s:T 'Hledat soubory'}"
+        Width="1000"
+        Height="640"
+        MinWidth="560"
+        MinHeight="340"
+        WindowStartupLocation="CenterOwner">
+  <DockPanel>
+    <Grid DockPanel.Dock="Top" Margin="14,12,14,8" ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,6,Auto,6,Auto,8,Auto">
+      <TextBlock Text="{s:T 'Hledat v'}" VerticalAlignment="Center" Margin="0,0,14,0" />
+      <TextBlock x:Name="RootText"
+                 Grid.Column="1"
+                 FontWeight="DemiBold"
+                 TextTrimming="PathSegmentEllipsis"
+                 VerticalAlignment="Center" />
+      <TextBlock Grid.Row="2" Text="{s:T 'Jméno'}" VerticalAlignment="Center" />
+      <TextBox x:Name="NameBox" Grid.Row="2" Grid.Column="1" PlaceholderText="{s:T 'Část jména nebo *.cs; *.txt'}" />
+      <TextBlock Grid.Row="4" Text="{s:T 'Obsahuje text'}" VerticalAlignment="Center" Margin="0,0,14,0" />
+      <TextBox x:Name="TextBox" Grid.Row="4" Grid.Column="1" />
+      <Button x:Name="StartButton"
+              Classes="accent"
+              Grid.Row="2"
+              Grid.RowSpan="3"
+              Grid.Column="2"
+              Margin="12,0,0,0"
+              MinWidth="90"
+              HorizontalContentAlignment="Center"
+              VerticalAlignment="Stretch"
+              VerticalContentAlignment="Center" />
+      <WrapPanel Grid.Row="6" Grid.Column="1" ItemSpacing="16">
+        <CheckBox x:Name="RecursiveBox" Content="{s:T 'Včetně podsložek'}" IsChecked="True" />
+        <CheckBox x:Name="CaseBox" Content="{s:T 'Rozlišovat velikost písmen'}" />
+      </WrapPanel>
+    </Grid>
+    <Border DockPanel.Dock="Bottom" Padding="14,8">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6">
+          <Button x:Name="ViewButton" Content="{s:T 'Zobrazit'}" />
+          <Button x:Name="GoButton" Content="{s:T 'Přejít na soubor'}" />
+        </StackPanel>
+        <TextBlock x:Name="StatusText"
+                   Classes="muted"
+                   VerticalAlignment="Center"
+                   TextTrimming="CharacterEllipsis"
+                   Margin="0,0,14,0" />
+      </DockPanel>
+    </Border>
+    <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,1">
+      <Panel x:Name="Host" />
+    </Border>
+  </DockPanel>
+</Window>

@@ -1,0 +1,32 @@
+# Twinfile
+
+Vlastní správce souborů (Avalonia 12, .NET 10) po vzoru Total Commanderu a Průzkumníka. Dříve se jmenoval MjFiles.
+S uživatelem komunikuj česky.
+
+## Původ kódu
+Zdrojáky byly 26. 12. 2026 obnoveny dekompilací z publishe `Twinfile-win-x64.zip` (verze 0.7.0), protože původní repozitář se ztratil.
+- Chybí původní komentáře, historie Gitu a testovací projekt `Twinfile.App.Tests`.
+- Lokální proměnné mají místy generické názvy (`text2`, `num3`) a kód místy obsahuje `goto`. Při úpravách je postupně přejmenovávej a zjednodušuj.
+- `.axaml` soubory jsou zrekonstruované ze zkompilovaného XAML.
+- Build hlásí hodně varování na nullable typy; pocházejí z dekompilace.
+- Pozor na pořadí statických inicializátorů (viz `ColorTheme.Current`).
+
+## Struktura
+- `src/Twinfile.Core` – souborové systémy (lokální, ZIP, TAR, SFTP, SMB, S3), kopírování, porovnání, Git, štítky, jazyky
+- `src/Twinfile` – UI: `Views`, `Controls`, `ViewModels`, `Services`
+
+Texty v UI jsou česky přímo v kódu (`L.T("…")`, v XAML `{s:T '…'}`), anglický překlad je v `src/Twinfile.Core/Languages/en.json`.
+
+## Příkazy
+    dotnet build
+    dotnet run --project src/Twinfile
+    dotnet publish src/Twinfile -c Release -r win-x64 --self-contained
+
+## Požadavky uživatele
+- Důvod vzniku: Průzkumník je pomalý, Total Commander zastaralý a placený.
+- Hlavní je rychlost i na velkých složkách a náhled velkých souborů jako v TC.
+- Přepínatelné rozložení Commander / Explorer; v Commanderu zapínatelný rychlý přístup a strom PC.
+- Archivy jako složky, SFTP/SMB/S3, Git stav, štítky.
+- Porovnání složek a souborů jako v TC: podle obsahu, ignorovat datum, i porovnání výběru, hromadné kopírování z porovnání.
+- Nastavení: jazyk, program pro F4, téma; vlastní zkratky i pro porovnání; ikony místo popisů nahoře; hledání v souborech.
+- Otevřené: jestli přidat MCP.

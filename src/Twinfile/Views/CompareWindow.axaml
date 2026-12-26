@@ -1,0 +1,60 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:s="using:Twinfile.App.Services"
+        xmlns:vm="using:Twinfile.App.ViewModels"
+        x:Class="Twinfile.App.Views.CompareWindow"
+        Title="{s:T 'Porovnání složek'}"
+        Width="1180"
+        Height="720"
+        WindowStartupLocation="CenterOwner">
+  <DockPanel>
+    <Grid DockPanel.Dock="Top" ColumnDefinitions="*,64,*" Margin="12,10,12,4">
+      <TextBlock x:Name="LeftPath" FontWeight="DemiBold" TextTrimming="PathSegmentEllipsis" />
+      <TextBlock x:Name="RightPath" Grid.Column="2" FontWeight="DemiBold" TextTrimming="PathSegmentEllipsis" />
+    </Grid>
+    <WrapPanel DockPanel.Dock="Top" Margin="12,2" ItemSpacing="14">
+      <CheckBox x:Name="OnlySelected" IsVisible="False" />
+      <CheckBox x:Name="Recursive" Content="{s:T 'Včetně podsložek'}" IsChecked="True" />
+      <CheckBox x:Name="ByContent" Content="{s:T 'Podle obsahu'}" />
+      <CheckBox x:Name="IgnoreTime" Content="{s:T 'Ignorovat datum'}" />
+      <Button x:Name="CompareButton" Content="{s:T 'Porovnat znovu'}" />
+    </WrapPanel>
+    <WrapPanel DockPanel.Dock="Top" Margin="12,2,12,8" ItemSpacing="14">
+      <TextBlock Classes="muted" Text="{s:T 'Ukázat:'}" VerticalAlignment="Center" />
+      <CheckBox x:Name="ShowSame" Content="{s:T 'Stejné'}" />
+      <CheckBox x:Name="ShowDifferent" Content="{s:T 'Rozdílné'}" IsChecked="True" />
+      <CheckBox x:Name="ShowSingle" Content="{s:T 'Jen na jedné straně'}" IsChecked="True" />
+    </WrapPanel>
+    <Border DockPanel.Dock="Bottom" Padding="12,8">
+      <DockPanel>
+        <Button x:Name="RunButton" Classes="accent" DockPanel.Dock="Right" Content="{s:T 'Provést'}" />
+        <TextBlock x:Name="Summary" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,16,0" />
+      </DockPanel>
+    </Border>
+    <WrapPanel DockPanel.Dock="Bottom" Margin="12,8,12,0" ItemSpacing="6" LineSpacing="6">
+      <TextBlock Classes="muted" Text="{s:T 'Označené:'}" VerticalAlignment="Center" Margin="0,0,4,0" />
+      <Button x:Name="ToRight" Content="{s:T 'Kopírovat doprava →'}" />
+      <Button x:Name="ToLeft" Content="{s:T '← Kopírovat doleva'}" />
+      <Button x:Name="Skip" Content="{s:T 'Nic nedělat'}" />
+      <Button x:Name="DeleteLeft" Content="{s:T 'Smazat vlevo'}" />
+      <Button x:Name="DeleteRight" Content="{s:T 'Smazat vpravo'}" />
+      <Button x:Name="ShowDiff" Content="{s:T 'Porovnat obsah'}" />
+    </WrapPanel>
+    <ItemsControl x:Name="JobsView" DockPanel.Dock="Bottom">
+      <ItemsControl.ItemTemplate>
+        <DataTemplate DataType="vm:JobVm">
+          <DockPanel Margin="12,8,12,0">
+            <Button DockPanel.Dock="Right" Content="{s:T 'Zrušit'}" Command="{Binding CancelCommand}" />
+            <StackPanel Margin="0,0,14,0" Spacing="4">
+              <TextBlock Classes="muted" Text="{Binding Detail}" />
+              <ProgressBar Value="{Binding Percent}" IsIndeterminate="{Binding IsIndeterminate}" />
+            </StackPanel>
+          </DockPanel>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+    <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,1">
+      <Panel x:Name="Host" />
+    </Border>
+  </DockPanel>
+</Window>

@@ -1,0 +1,131 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:s="using:Twinfile.App.Services"
+             xmlns:vm="using:Twinfile.App.ViewModels"
+             x:Class="Twinfile.App.Views.PanelView"
+             x:DataType="vm:PanelVm">
+  <UserControl.Styles>
+    <Style Selector="ListBox.tabs ListBoxItem">
+      <Setter Property="Padding" Value="10,5,4,5" />
+      <Setter Property="CornerRadius" Value="5,5,0,0" />
+      <Setter Property="MaxWidth" Value="210" />
+      <Setter Property="Focusable" Value="False" />
+    </Style>
+    <Style Selector="ListBox.tabs ListBoxItem:selected /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Surface}" />
+      <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+    </Style>
+    <Style Selector="Border.frame">
+      <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Background" Value="{DynamicResource Surface}" />
+      <Setter Property="CornerRadius" Value="0,5,5,5" />
+      <Setter Property="ClipToBounds" Value="True" />
+    </Style>
+    <Style Selector="Border.frame.active">
+      <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+    </Style>
+  </UserControl.Styles>
+  <DockPanel>
+    <DockPanel DockPanel.Dock="Top">
+      <Button Classes="flat"
+              DockPanel.Dock="Right"
+              Content="+"
+              Click="OnNewTab"
+              ToolTip.Tip="{s:T 'Nová záložka'}"
+              AutomationProperties.Name="{s:T 'Nová záložka'}" />
+      <ListBox Classes="tabs"
+               ItemsSource="{Binding Tabs}"
+               SelectedItem="{Binding Tab}"
+               Background="Transparent"
+               Focusable="False"
+               ScrollViewer.VerticalScrollBarVisibility="Disabled"
+               ScrollViewer.HorizontalScrollBarVisibility="Hidden">
+        <ListBox.ItemsPanel>
+          <ItemsPanelTemplate>
+            <StackPanel Orientation="Horizontal" />
+          </ItemsPanelTemplate>
+        </ListBox.ItemsPanel>
+        <ListBox.ItemTemplate>
+          <DataTemplate DataType="vm:TabVm">
+            <DockPanel ToolTip.Tip="{Binding PathText}">
+              <Button Classes="flat"
+                      DockPanel.Dock="Right"
+                      Padding="5,0"
+                      Margin="4,0,0,0"
+                      Content="×"
+                      Click="OnCloseTab"
+                      AutomationProperties.Name="{s:T 'Zavřít záložku'}" />
+              <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+            </DockPanel>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+    </DockPanel>
+    <Border x:Name="Frame" Classes="frame" Classes.active="{Binding IsActive}">
+      <DockPanel>
+        <DockPanel DockPanel.Dock="Top" Margin="4" x:Name="AddressBar">
+          <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
+            <Button x:Name="PlacesButton" Classes="flat" Content="{s:T 'Disky ▾'}" ToolTip.Tip="{s:T 'Disky, místa a připojení'}" />
+            <Button Classes="flat"
+                    Content="←"
+                    Click="OnBack"
+                    IsEnabled="{Binding Tab.CanBack, FallbackValue=False}"
+                    ToolTip.Tip="{s:T 'Zpět'}"
+                    AutomationProperties.Name="{s:T 'Zpět'}" />
+            <Button Classes="flat"
+                    Content="→"
+                    Click="OnForward"
+                    IsEnabled="{Binding Tab.CanForward, FallbackValue=False}"
+                    ToolTip.Tip="{s:T 'Vpřed'}"
+                    AutomationProperties.Name="{s:T 'Vpřed'}" />
+            <Button Classes="flat"
+                    Content="↑"
+                    Click="OnUp"
+                    IsEnabled="{Binding Tab.HasParent, FallbackValue=False}"
+                    ToolTip.Tip="{s:T 'O složku výš (Backspace)'}"
+                    AutomationProperties.Name="{s:T 'O složku výš'}" />
+          </StackPanel>
+          <TextBox x:Name="Address"
+                   Text="{Binding Tab.PathText, Mode=OneWay, FallbackValue=''}"
+                   KeyDown="OnAddressKey"
+                   Margin="4,0"
+                   AutomationProperties.Name="{s:T 'Cesta'}" />
+        </DockPanel>
+        <Border DockPanel.Dock="Top"
+                IsVisible="{Binding Tab.Error, Converter={x:Static ObjectConverters.IsNotNull}, FallbackValue=False}"
+                Background="#33E5484D"
+                Padding="10,6">
+          <TextBlock Text="{Binding Tab.Error, FallbackValue=''}" TextWrapping="Wrap" />
+        </Border>
+        <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="10,5">
+          <DockPanel>
+            <TextBlock Classes="muted" DockPanel.Dock="Right" Text="{Binding Tab.GitText, FallbackValue=''}" Margin="12,0,0,0" />
+            <TextBlock Classes="muted" Text="{Binding Tab.Status, FallbackValue=''}" TextTrimming="CharacterEllipsis" />
+          </DockPanel>
+        </Border>
+        <Border x:Name="QuickBar" DockPanel.Dock="Bottom" IsVisible="False" Padding="10,5" Background="{DynamicResource Chrome}">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <TextBlock Classes="muted" Text="{s:T 'Hledám'}" />
+            <TextBlock x:Name="QuickText" FontWeight="DemiBold" />
+          </StackPanel>
+        </Border>
+        <DockPanel x:Name="FilterBar" DockPanel.Dock="Bottom" IsVisible="False" Margin="6,4">
+          <TextBlock Classes="muted" DockPanel.Dock="Left" Text="{s:T 'Filtr'}" VerticalAlignment="Center" Margin="4,0,8,0" />
+          <TextBox x:Name="FilterBox"
+                   KeyDown="OnFilterKey"
+                   TextChanged="OnFilterChanged"
+                   AutomationProperties.Name="{s:T 'Filtr'}" />
+        </DockPanel>
+        <Panel>
+          <Panel x:Name="ListHost" />
+          <ProgressBar IsIndeterminate="True"
+                       Height="2"
+                       MinHeight="2"
+                       VerticalAlignment="Top"
+                       IsVisible="{Binding Tab.IsLoading, FallbackValue=False}" />
+        </Panel>
+      </DockPanel>
+    </Border>
+  </DockPanel>
+</UserControl>
