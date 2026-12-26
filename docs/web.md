@@ -1,6 +1,26 @@
-# Webové rozhraní (plánovaná funkce)
+# Webové rozhraní
 
-> Stav: návrh z 26. 12. 2026, nic z toho zatím není naprogramované.
+> Stav k 26. 12. 2026: část jen pro čtení je hotová v `src/Twinfile.Web`, zatím nikde nenasazená. Přihlášení proti skutečnému Authly a sestavení v Dockeru nejsou vyzkoušené.
+
+## Nastavení
+
+| Proměnná prostředí | Význam |
+|---|---|
+| `Folders__0__Name`, `Folders__0__Path` | jméno a úplná cesta povolené složky, další mají číslo 1, 2… |
+| `Authly__Authority` | adresa Authly přesně včetně koncového lomítka |
+| `Authly__ClientId`, `Authly__ClientSecret` | klient z Authly; tajemství nepatří do repozitáře |
+| `Authly__Role` | požadovaná role, výchozí je `admin` |
+| `Proxy__Networks__0` | síť, ze které přistupuje Traefik, třeba `172.18.0.0/16`; jen té se věří hlavičky `X-Forwarded-*` |
+
+V Authly se založí klient typu Confidential se zapnutým PKCE a návratovou adresou `https://<adresa>/signin-oidc`. Bez nastaveného přihlášení se web nespustí.
+
+    docker build -f src/Twinfile.Web/Dockerfile -t twinfile-web .
+
+Kontejner poslouchá na portu 8080. Složky se připojují jen pro čtení (`:ro`) a svazek `/keys` drží klíče k přihlašovací cookie.
+
+Vyzkoušení na vlastním počítači bez přihlášení, přístupné jen z něj:
+
+    dotnet run --project src/Twinfile.Web -- --environment Development --LocalOnly true --Folders:0:Name Data --Folders:0:Path D:\Data
 
 ## Proč
 
@@ -12,18 +32,18 @@ Procházení a nahrávání umí i hotové nástroje (na QNAPu File Station). Hl
 
     Twinfile.Core     společné jádro (beze změny UI)
     Twinfile          desktop (Avalonia)
-    Twinfile.Web      Blazor Server, Docker
+    Twinfile.Web      Blazor vykreslený na serveru, Docker
 
 UI se píše znovu, protože seznamy, prohlížeč a porovnání jsou v desktopu vlastní prvky Avalonie. Ve stejné serverové aplikaci by mohlo běžet i MCP se stejným přihlášením a omezením složek (zatím nerozhodnuto).
 
 ## Přihlášení a bezpečnost
 
-- [ ] Přihlašovací obrazovka před aplikací: OIDC přes Authly, publikace přes Traefik
-- [ ] Přihlášení vyžaduje i samotná aplikace, aby nešla obejít přímo přes IP a port
-- [ ] Přístup jen do vyjmenovaných složek, včetně kontroly `..` a symbolických odkazů
-- [ ] Výchozí režim jen pro čtení, běh pod neprivilegovaným účtem
+- [ ] Publikace přes Traefik
+- [x] Přihlášení přes Authly (OIDC) vyžaduje samotná aplikace, aby nešla obejít přímo přes IP a port
+- [x] Přístup jen do vyjmenovaných složek, včetně kontroly `..` a symbolických odkazů
+- [x] Režim jen pro čtení, běh pod neprivilegovaným účtem
 - [ ] Samostatný účet na NASu; zálohy Proxmoxu nepřipojovat, nebo jen pro čtení
-- [ ] Žádný terminál ani příkazová řádka
+- [x] Žádný terminál ani příkazová řádka
 - [ ] Vlastní koš, mazání přes síťové připojení bývá nevratné
 - [ ] Zpočátku přístup jen z domácí sítě nebo přes WireGuard
 - [ ] V Traefiku upravit rate limit a timeouty pro velké uploady
@@ -36,18 +56,18 @@ UI se píše znovu, protože seznamy, prohlížeč a porovnání jsou v desktopu
 
 ### Desktop
 
-| Přetažení | Stav ve verzi 0.7.0 |
+| Přetažení | Stav ve verzi 0.12.0 |
 |---|---|
 | mezi panely, i na konkrétní složku | v kódu je, se `Shift` přesouvá |
 | z Průzkumníka do Twinfile | v kódu je, vždy kopíruje |
 | z místní složky do Průzkumníka | v kódu je |
-| ze SFTP, S3 nebo archivu do Průzkumníka | chybí, přenese se jen text s cestou |
+| ze SFTP, S3 nebo archivu do Průzkumníka | je, soubory se připraví až po puštění; ze skutečného serveru nevyzkoušeno |
 
 - [ ] Ověřit na Windows, co už v kódu je
-- [ ] Doplnit přetažení ze vzdálených úložišť a archivů do Průzkumníka
+- [x] Doplnit přetažení ze vzdálených úložišť a archivů do Průzkumníka
 
 ## Postup
 
-1. Ověřit desktop na Windows a doplnit testy jádra, hlavně kopírování a mazání.
-2. Web jen pro čtení: přihlášení, procházení, náhled, stahování, porovnání dvou složek.
+1. Hotovo: testy jádra, hlavně kopírování a mazání.
+2. Hotovo, čeká na nasazení: web jen pro čtení: přihlášení, procházení, náhled, stahování, porovnání dvou složek.
 3. Zápis: nahrávání, kopírování, přesun, mazání do koše, drag and drop.

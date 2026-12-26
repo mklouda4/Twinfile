@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
@@ -15,10 +16,11 @@ using Twinfile.App.Services;
 using Twinfile.Core.FileSystems;
 using Twinfile.Core.Git;
 using Twinfile.Core.Localization;
+using Twinfile.Core.Operations;
 
 namespace Twinfile.App.Views;
 
-/// <summary>Změny v repozitáři s commitem a historie větve.</summary>
+/// <summary>Změny v repozitáři s commitem a historie všech větví.</summary>
 public sealed class GitWindow : Window
 {
 	private const int HistoryLength = 1000;
@@ -39,6 +41,14 @@ public sealed class GitWindow : Window
 
 	private readonly GitHistoryList _history = new GitHistoryList();
 
+	private readonly TextBox _commitMessage = new TextBox { IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap };
+
+	private readonly ListBox _commitFiles = new ListBox();
+
+	private CancellationTokenSource _detail = new CancellationTokenSource();
+
+	private GitCommit? _shown;
+
 	private readonly CheckBox _all = new CheckBox();
 
 	private readonly TextBox _message = new TextBox { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 90.0 };
@@ -46,6 +56,8 @@ public sealed class GitWindow : Window
 	private readonly Button _commit = new Button { Content = L.T("Commit") };
 
 	private readonly Button _commitAndPush = new Button { Content = L.T("Commit a odeslat") };
+
+	private readonly Button _discard = new Button { Content = L.T("Zahodit vybrané…") };
 
 	private readonly TextBlock _error = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = Brushes.IndianRed, IsVisible = false };
 
@@ -55,6 +67,9 @@ public sealed class GitWindow : Window
 
 	/// <summary>Commit se povedl; true, když se má i odeslat na server.</summary>
 	public event Action<bool>? Committed;
+
+	/// <summary>Soubory na disku se změnily.</summary>
+	public event Action? Discarded;
 
 	public GitWindow(AppState state, string root)
 	{
@@ -71,12 +86,21 @@ public sealed class GitWindow : Window
 		AutomationProperties.SetName(_message, L.T("Popis změn"));
 		AutomationProperties.SetName(_changes, L.T("Změny"));
 		AutomationProperties.SetName(_history, L.T("Historie"));
+		AutomationProperties.SetName(_commitMessage, L.T("Popis commitu"));
+		AutomationProperties.SetName(_commitFiles, L.T("Soubory v commitu"));
+		_commitFiles.ItemTemplate = new FuncDataTemplate<GitCommitFile>((file, _) => file == null ? null : new DockPanel
+		{
+			Background = Brushes.Transparent,
+			Children = { StateLabel(file.State), PathLabel(file.Path, file.OldPath) }
+		});
 		_changes.ItemTemplate = new FuncDataTemplate<Row>((row, _) => row == null ? null : ChangeRow(row));
 
 		TabControl tabs = new TabControl { Margin = new Thickness(12.0) };
 		tabs.Items.Add(new TabItem { FontSize = 15.0, MinHeight = 34.0, Header = L.T("Změny"), Content = ChangesPage() });
-		tabs.Items.Add(new TabItem { FontSize = 15.0, MinHeight = 34.0, Header = L.T("Historie"), Content = _history.WithScrollBar() });
-		Content = tabs;
+		tabs.Items.Add(new TabItem { FontSize = 15.0, MinHeight = 34.0, Header = L.T("Historie"), Content = HistoryPage() });
+		DockPanel.SetDock(_error, Dock.Bottom);
+		_error.Margin = new Thickness(12.0, 0.0, 12.0, 12.0);
+		Content = new DockPanel { Children = { _error, tabs } };
 
 		_all.Click += (_, _) =>
 		{
@@ -91,6 +115,17 @@ public sealed class GitWindow : Window
 		_message.TextChanged += (_, _) => UpdateButtons();
 		_commit.Click += async (_, _) => await CommitAsync(push: false);
 		_commitAndPush.Click += async (_, _) => await CommitAsync(push: true);
+		_discard.Click += async (_, _) => await DiscardAsync(_rows.Where(r => r.Chosen).Select(r => r.Change).ToList());
+		_history.Selected += async commit => await ShowCommitAsync(commit);
+		_commitFiles.DoubleTapped += async (_, _) => await ShowCommitDifferenceAsync();
+		_commitFiles.KeyDown += async (_, e) =>
+		{
+			if (e.Key == Key.Enter)
+			{
+				e.Handled = true;
+				await ShowCommitDifferenceAsync();
+			}
+		};
 		_changes.DoubleTapped += async (_, _) => await ShowDifferenceAsync();
 		_changes.KeyDown += async (_, e) =>
 		{
@@ -98,6 +133,11 @@ public sealed class GitWindow : Window
 			{
 				e.Handled = true;
 				await ShowDifferenceAsync();
+			}
+			else if (e.Key == Key.Delete && _changes.SelectedItem is Row { Change: var change })
+			{
+				e.Handled = true;
+				await DiscardAsync(new[] { change });
 			}
 			else if (e.Key == Key.Space && _changes.SelectedItem is Row row)
 			{
@@ -130,13 +170,27 @@ public sealed class GitWindow : Window
 		{
 			Orientation = Orientation.Horizontal,
 			Spacing = 8.0,
-			HorizontalAlignment = HorizontalAlignment.Right,
 			Children = { _commit, _commitAndPush }
 		};
-		StackPanel bottom = new StackPanel { Spacing = 8.0, Margin = new Thickness(0.0, 10.0, 0.0, 0.0), Children = { _message, _error, buttons } };
+		DockPanel.SetDock(_discard, Dock.Left);
+		DockPanel.SetDock(buttons, Dock.Right);
+		DockPanel buttonRow = new DockPanel { LastChildFill = false, Children = { _discard, buttons } };
+		StackPanel bottom = new StackPanel { Spacing = 8.0, Margin = new Thickness(0.0, 10.0, 0.0, 0.0), Children = { _message, buttonRow } };
 		DockPanel.SetDock(_all, Dock.Top);
 		DockPanel.SetDock(bottom, Dock.Bottom);
 		return new DockPanel { Children = { _all, bottom, _changes } };
+	}
+
+	private Control HistoryPage()
+	{
+		Grid detail = new Grid { ColumnDefinitions = new ColumnDefinitions("2*,8,3*"), Children = { _commitMessage, _commitFiles } };
+		Grid.SetColumn(_commitFiles, 2);
+		GridSplitter splitter = new GridSplitter { Height = 8.0, ResizeDirection = GridResizeDirection.Rows, Background = Brushes.Transparent };
+		Control history = _history.WithScrollBar();
+		Grid page = new Grid { RowDefinitions = new RowDefinitions("*,Auto,190"), Children = { history, splitter, detail } };
+		Grid.SetRow(splitter, 1);
+		Grid.SetRow(detail, 2);
+		return page;
 	}
 
 	private Control ChangeRow(Row row)
@@ -148,17 +202,40 @@ public sealed class GitWindow : Window
 			row.Chosen = box.IsChecked == true;
 			UpdateButtons();
 		};
-		TextBlock state = new TextBlock { Classes = { "muted" }, Text = StateName(row.Change.State), Width = 90.0, VerticalAlignment = VerticalAlignment.Center };
-		TextBlock path = new TextBlock
+		DockPanel.SetDock(box, Dock.Left);
+		MenuItem difference = new MenuItem { Header = L.T("Ukázat rozdíl") };
+		difference.Click += async (_, _) =>
 		{
-			Text = row.Change.OldPath == null ? row.Change.Path : $"{row.Change.OldPath} → {row.Change.Path}",
+			_changes.SelectedItem = row;
+			await ShowDifferenceAsync();
+		};
+		MenuItem discard = new MenuItem { Header = L.T("Zahodit změny…"), InputGesture = new KeyGesture(Key.Delete) };
+		discard.Click += async (_, _) => await DiscardAsync(new[] { row.Change });
+		return new DockPanel
+		{
+			Background = Brushes.Transparent,
+			Children = { box, StateLabel(row.Change.State), PathLabel(row.Change.Path, row.Change.OldPath) },
+			ContextMenu = new ContextMenu { Items = { difference, discard } }
+		};
+	}
+
+	private static Control StateLabel(GitState state)
+	{
+		TextBlock label = new TextBlock { Classes = { "muted" }, Text = StateName(state), Width = 90.0, VerticalAlignment = VerticalAlignment.Center };
+		DockPanel.SetDock(label, Dock.Left);
+		return label;
+	}
+
+	private static Control PathLabel(string path, string? oldPath)
+	{
+		TextBlock label = new TextBlock
+		{
+			Text = oldPath == null ? path : $"{oldPath} → {path}",
 			TextTrimming = TextTrimming.CharacterEllipsis,
 			VerticalAlignment = VerticalAlignment.Center
 		};
-		ToolTip.SetTip(path, path.Text);
-		DockPanel.SetDock(box, Dock.Left);
-		DockPanel.SetDock(state, Dock.Left);
-		return new DockPanel { Background = Brushes.Transparent, Children = { box, state, path } };
+		ToolTip.SetTip(label, label.Text);
+		return label;
 	}
 
 	private static string StateName(GitState state)
@@ -174,12 +251,17 @@ public sealed class GitWindow : Window
 		};
 	}
 
-	private async Task LoadAsync()
+	private async Task LoadChangesAsync()
 	{
 		GitSnapshot status = await Task.Run(() => GitClient.StatusAsync(_root)) ?? throw new IOException(L.T("Tahle složka není v repozitáři Gitu."));
 		_rows = status.Changes.Select(c => new Row(c)).ToList();
 		_changes.ItemsSource = _rows.ToList();
 		UpdateButtons();
+	}
+
+	private async Task LoadAsync()
+	{
+		await LoadChangesAsync();
 		_history.Rows = await Task.Run(async () => GitGraph.Layout(await GitClient.LogAsync(_root, HistoryLength)));
 	}
 
@@ -189,6 +271,7 @@ public sealed class GitWindow : Window
 		_all.IsChecked = chosen == 0 ? false : chosen == _rows.Count ? true : null;
 		_all.IsEnabled = _rows.Count > 0;
 		_all.Content = _rows.Count == 0 ? L.T("Nic se nezměnilo.") : L.F($"Vybráno {chosen} z {_rows.Count}");
+		_discard.IsEnabled = !_busy && chosen > 0;
 		_commit.IsEnabled = _commitAndPush.IsEnabled = !_busy && chosen > 0 && !string.IsNullOrWhiteSpace(_message.Text);
 	}
 
@@ -207,6 +290,98 @@ public sealed class GitWindow : Window
 			Close();
 			Committed?.Invoke(push);
 		}
+	}
+
+	private async Task DiscardAsync(IReadOnlyList<GitChange> changes)
+	{
+		if (_busy || changes.Count == 0)
+		{
+			return;
+		}
+		string what = changes.Count == 1 ? L.F($"Zahodit změny v souboru „{changes[0].Path}“?") : L.F($"Zahodit změny v {Format.Items(changes.Count)}?");
+		string where = RecycleBin.IsSupported ? L.T("Současná podoba souborů skončí v koši.") : L.T("Tohle nejde vrátit.");
+		if (!await Dialogs.ConfirmAsync(this, L.T("Zahodit změny"), what + "\n" + where, L.T("Zahodit")))
+		{
+			return;
+		}
+		_busy = true;
+		UpdateButtons();
+		await GuardAsync(() => Task.Run(() => GitClient.DiscardAsync(_root, changes, RecycleBin.IsSupported ? RecycleBin.SendAsync : DeleteAsync)));
+		_busy = false;
+		HashSet<string> unchosen = _rows.Where(r => !r.Chosen).Select(r => r.Change.Path).ToHashSet();
+		string? error = _error.IsVisible ? _error.Text : null;
+		await GuardAsync(LoadChangesAsync);
+		foreach (Row row in _rows.Where(r => unchosen.Contains(r.Change.Path)))
+		{
+			row.Chosen = false;
+		}
+		_changes.ItemsSource = _rows.ToList();
+		UpdateButtons();
+		if (error != null)
+		{
+			ShowError(error);
+		}
+		Discarded?.Invoke();
+	}
+
+	private static Task DeleteAsync(IReadOnlyCollection<string> paths)
+	{
+		foreach (string path in paths)
+		{
+			if (Directory.Exists(path))
+			{
+				Directory.Delete(path, recursive: true);
+			}
+			else
+			{
+				File.Delete(path);
+			}
+		}
+		return Task.CompletedTask;
+	}
+
+	private async Task ShowCommitAsync(GitCommit commit)
+	{
+		_detail.Cancel();
+		CancellationTokenSource current = _detail = new CancellationTokenSource();
+		try
+		{
+			// Při držení šipky nepouštět git pro každý řádek.
+			await Task.Delay(120, current.Token);
+			(string message, IReadOnlyList<GitCommitFile> files) = await Task.Run(async () =>
+				(await GitClient.MessageAsync(_root, commit, current.Token), await GitClient.FilesAsync(_root, commit, current.Token)), current.Token);
+			if (!current.IsCancellationRequested)
+			{
+				_shown = commit;
+				_commitMessage.Text = message;
+				_commitFiles.ItemsSource = files;
+			}
+		}
+		catch (OperationCanceledException)
+		{
+		}
+		catch (IOException ex)
+		{
+			ShowError(ex.Message);
+		}
+	}
+
+	private async Task ShowCommitDifferenceAsync()
+	{
+		if (_shown is not { } commit || _commitFiles.SelectedItem is not GitCommitFile file)
+		{
+			return;
+		}
+		await GuardAsync(async () =>
+		{
+			string name = Path.GetFileName(file.Path);
+			byte[]? before = commit.Parents.Count == 0 ? null : await Task.Run(() => GitClient.CommittedAsync(_root, file.OldPath ?? file.Path, commit.Parents[0]));
+			byte[]? after = await Task.Run(() => GitClient.CommittedAsync(_root, file.Path, commit.Id));
+			LocalFileSystem disk = LocalFileSystem.Instance;
+			FileEntry left = (await disk.FindAsync(await _state.WriteTempAsync(name, before ?? Array.Empty<byte>())))!;
+			FileEntry right = (await disk.FindAsync(await _state.WriteTempAsync(name, after ?? Array.Empty<byte>())))!;
+			await DiffWindow.OpenAsync(this, _state, disk, left, disk, right, L.F($"{name} před commitem {commit.ShortId}"), L.F($"{name} v commitu {commit.ShortId}"));
+		});
 	}
 
 	private async Task ShowDifferenceAsync()
@@ -237,9 +412,18 @@ public sealed class GitWindow : Window
 		}
 		catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
 		{
-			_error.Text = ex.Message;
-			_error.IsVisible = true;
+			ShowError(ex.Message);
 			return false;
 		}
+		catch (OperationCanceledException)
+		{
+			return false;
+		}
+	}
+
+	private void ShowError(string message)
+	{
+		_error.Text = message;
+		_error.IsVisible = true;
 	}
 }

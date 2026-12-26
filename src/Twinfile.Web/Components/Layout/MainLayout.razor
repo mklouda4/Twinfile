@@ -1,0 +1,48 @@
+@inherits LayoutComponentBase
+@inject SharedFolders Folders
+@inject NavigationManager Navigation
+
+<a class="skip" href="@(Current + "#content")">Přeskočit na obsah</a>
+<div class="layout">
+    <header class="topbar">
+        <button class="btn icon ghost" type="button" data-menu aria-label="Nabídka" aria-expanded="false" aria-controls="menu"><Icon Name="menu" /></button>
+        <strong>Twinfile</strong>
+    </header>
+    <div class="menu-backdrop"></div>
+    <aside class="sidebar" id="menu">
+        <a class="brand" href=""><img class="brand-logo" src="favicon.ico" alt="" width="32" height="32" /><span>Twinfile<small>jen pro čtení</small></span></a>
+        <nav class="nav" aria-label="Hlavní">
+            <div class="nav-group" role="group" aria-labelledby="nav-folders">
+                <div class="nav-heading" id="nav-folders">Složky</div>
+                @foreach (SharedFolder folder in Folders.All)
+                {
+                    <a href="@Links.Browse(folder.Name)" aria-current="@(folder.Name == Folder ? "page" : null)"><Icon Name="folder" />@folder.Name</a>
+                }
+            </div>
+            <div class="nav-sep"></div>
+            <a href="compare" aria-current="@(IsCompare ? "page" : null)"><Icon Name="git-compare" />Porovnání složek</a>
+        </nav>
+        <div class="sidebar-end">
+            <div class="seg" role="group" aria-label="Vzhled">
+                <button type="button" data-theme-choice="auto" aria-pressed="true" aria-label="Podle systému" title="Podle systému"><Icon Name="monitor" /></button>
+                <button type="button" data-theme-choice="light" aria-pressed="false" aria-label="Světlý" title="Světlý"><Icon Name="sun" /></button>
+                <button type="button" data-theme-choice="dark" aria-pressed="false" aria-label="Tmavý" title="Tmavý"><Icon Name="moon" /></button>
+            </div>
+            <AuthorizeView>
+                <form method="post" action="logout">
+                    <AntiforgeryToken />
+                    <button class="btn ghost small" type="submit"><Icon Name="log-out" />Odhlásit @context.User.Identity?.Name</button>
+                </form>
+            </AuthorizeView>
+        </div>
+    </aside>
+    <main class="main" id="content" tabindex="-1">@Body</main>
+</div>
+
+@code {
+    private string Current => Navigation.ToBaseRelativePath(Navigation.Uri).Split('#')[0];
+
+    private bool IsCompare => Current.StartsWith("compare", StringComparison.Ordinal);
+
+    private string? Folder => Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(new Uri(Navigation.Uri).Query).TryGetValue("folder", out var value) ? value.ToString() : null;
+}

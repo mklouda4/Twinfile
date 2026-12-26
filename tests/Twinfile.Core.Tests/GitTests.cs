@@ -253,3 +253,128 @@ public sealed class GitServerTests : GitRepositoryTest
 		Assert.Equal("n", _t.Read("repo/n.txt"));
 	}
 }
+
+public abstract class GitRemovingTest : GitRepositoryTest
+{
+	protected readonly List<string> _removed = [];
+
+	protected Task Remove(IReadOnlyCollection<string> paths)
+	{
+		foreach (string path in paths)
+		{
+			_removed.Add(Path.GetRelativePath(Root, path).Replace('\\', '/'));
+			if (Directory.Exists(path))
+			{
+				Directory.Delete(path, recursive: true);
+			}
+			else
+			{
+				File.Delete(path);
+			}
+		}
+		return Task.CompletedTask;
+	}
+}
+
+public sealed class GitDiscardTests : GitRemovingTest
+{
+	[Fact]
+	public async Task Discarding_returns_the_last_commit_and_hands_over_what_it_replaces()
+	{
+		_t.Write("repo/a.txt", "změna");
+		File.Delete(_t["repo/b.txt"]);
+		_t.Write("repo/nová ž/c.txt", "c");
+		_t.Write("repo/přidaný.txt", "d");
+		Git("add", "přidaný.txt");
+
+		await GitClient.DiscardAsync(Root, (await Status()).Changes, Remove);
+
+		Assert.Equal(("a", "b"), (_t.Read("repo/a.txt"), _t.Read("repo/b.txt")));
+		Assert.Empty((await Status()).Changes);
+		Assert.Equal(["a.txt", "nová ž", "přidaný.txt"], _removed.Order(StringComparer.Ordinal));
+	}
+
+	[Fact]
+	public async Task Discarding_one_change_leaves_the_others()
+	{
+		_t.Write("repo/a.txt", "změna");
+		_t.Write("repo/b.txt", "jiná");
+		GitChange a = (await Status()).Changes.Single(c => c.Path == "a.txt");
+		await GitClient.DiscardAsync(Root, [a], Remove);
+		Assert.Equal(("a", "jiná"), (_t.Read("repo/a.txt"), _t.Read("repo/b.txt")));
+	}
+
+	[Fact]
+	public async Task Rename_is_discarded_as_a_whole()
+	{
+		Git("mv", "a.txt", "z.txt");
+		await GitClient.DiscardAsync(Root, (await Status()).Changes, Remove);
+		Assert.Equal("a", _t.Read("repo/a.txt"));
+		Assert.False(File.Exists(_t["repo/z.txt"]));
+		Assert.Empty((await Status()).Changes);
+	}
+}
+
+public sealed class GitMergeTests : GitRemovingTest
+{
+	[Fact]
+	public async Task Merge_conflict_can_be_aborted_and_is_never_discarded()
+	{
+		GitBranch other = new("jiná/větev", false, false);
+		Git("switch", "-q", "-c", other.Name);
+		_t.Write("repo/a.txt", "jejich");
+		Git("commit", "-qam", "jejich");
+		Git("switch", "-q", "main");
+		_t.Write("repo/a.txt", "naše");
+		Git("commit", "-qam", "naše");
+
+		Assert.False(await GitClient.IsMergedAsync(Root, other));
+		await Assert.ThrowsAsync<IOException>(() => GitClient.MergeAsync(Root, other));
+		Assert.True(await GitClient.IsMergingAsync(Root));
+		await Assert.ThrowsAsync<IOException>(async () => await GitClient.DiscardAsync(Root, (await Status()).Changes, Remove));
+		Assert.Empty(_removed);
+
+		await GitClient.AbortMergeAsync(Root);
+		Assert.False(await GitClient.IsMergingAsync(Root));
+		Assert.Equal("naše", _t.Read("repo/a.txt"));
+	}
+
+	[Fact]
+	public async Task Merged_branch_is_recognised_and_deleted()
+	{
+		GitBranch other = new("other", false, false);
+		Git("switch", "-q", "-c", "other");
+		_t.Write("repo/c.txt", "c");
+		Git("add", "-A");
+		Git("commit", "-q", "-m", "třetí\n\nPodrobný popis");
+		Git("switch", "-q", "main");
+		_t.Write("repo/b.txt", "b2");
+		Git("commit", "-qam", "hlavní");
+		await GitClient.MergeAsync(Root, other);
+		Assert.Equal("Merge branch 'other'", Git("log", "-1", "--format=%s"));
+
+		IReadOnlyList<GitCommit> log = await GitClient.LogAsync(Root, 10);
+		Assert.Equal([new GitCommitFile("c.txt", null, GitState.Added)], await GitClient.FilesAsync(Root, log[0]));
+		Assert.Equal(["a.txt", "b.txt"], (await GitClient.FilesAsync(Root, log[^1])).Select(f => f.Path));
+		GitCommit third = log.Single(c => c.Subject == "třetí");
+		Assert.Equal("třetí\n\nPodrobný popis", await GitClient.MessageAsync(Root, third));
+		Assert.Equal("c"u8.ToArray(), await GitClient.CommittedAsync(Root, "c.txt", third.Id));
+		Assert.Null(await GitClient.CommittedAsync(Root, "c.txt", third.Parents[0]));
+
+		Assert.True(await GitClient.IsMergedAsync(Root, other));
+		await GitClient.DeleteBranchAsync(Root, other);
+		Assert.Equal("main", Git("branch", "--format=%(refname:short)"));
+	}
+
+	[Fact]
+	public async Task Commit_lists_deleted_and_renamed_files()
+	{
+		File.Delete(_t["repo/b.txt"]);
+		Git("mv", "a.txt", "ž.txt");
+		Git("add", "-A");
+		Git("commit", "-q", "-m", "druhý");
+		GitCommit commit = (await GitClient.LogAsync(Root, 1))[0];
+		Assert.Equal([new GitCommitFile("b.txt", null, GitState.Deleted), new GitCommitFile("ž.txt", "a.txt", GitState.Renamed)],
+			(await GitClient.FilesAsync(Root, commit)).OrderBy(f => f.Path, StringComparer.Ordinal));
+	}
+}

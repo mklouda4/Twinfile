@@ -110,8 +110,7 @@ public sealed class AppState
 		{
 			return entry.Path;
 		}
-		string text = Path.Combine(_temp.Value, Guid.NewGuid().ToString("N").Substring(0, 8));
-		Directory.CreateDirectory(text);
+		string text = NewTempFolder();
 		CopyEngine.CheckName(LocalFileSystem.Instance, entry.Name);
 		string path = Path.Combine(text, entry.Name);
 		string result;
@@ -123,11 +122,17 @@ public sealed class AppState
 		return result;
 	}
 
+	/// <summary>Prázdná složka, která se i s obsahem smaže při ukončení.</summary>
+	public string NewTempFolder()
+	{
+		return Directory.CreateDirectory(Path.Combine(_temp.Value, Guid.NewGuid().ToString("N").Substring(0, 8))).FullName;
+	}
+
 	/// <summary>Dočasný soubor se zadaným jménem; smaže se při ukončení.</summary>
 	public async Task<string> WriteTempAsync(string name, byte[] content)
 	{
-		string folder = Path.Combine(_temp.Value, Guid.NewGuid().ToString("N").Substring(0, 8));
-		Directory.CreateDirectory(folder);
+		CopyEngine.CheckName(LocalFileSystem.Instance, name);
+		string folder = NewTempFolder();
 		string path = Path.Combine(folder, name);
 		await File.WriteAllBytesAsync(path, content);
 		return path;

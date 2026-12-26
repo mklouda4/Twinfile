@@ -13,12 +13,15 @@ Zdrojáky byly 26. 12. 2026 obnoveny dekompilací z publishe `Twinfile-win-x64.z
 
 ## Struktura
 - `src/Twinfile.Core` – souborové systémy (lokální, ZIP, TAR, SFTP, SMB, S3), kopírování, porovnání, Git, štítky, jazyky
+- `src/Twinfile.Web` – web jen pro čtení, Blazor vykreslený na serveru bez trvalého spojení. K souborům se smí jen přes `SharedFolder`, který hlídá `..` a odkazy. UI stojí na DesignSystem (`wwwroot/css/ds` needitovat).
 - `src/Twinfile` – UI: `Views`, `Controls`, `ViewModels`, `Services`
 
 Texty v UI jsou česky přímo v kódu (`L.T("…")`, v XAML `{s:T '…'}`), anglický překlad je v `src/Twinfile.Core/Languages/en.json`.
 
 - Aplikace běží jen jednou (`SingleInstance`), další spuštění předá složku přes pojmenovanou rouru.
 - Terminál na serveru (`SshShell`, `SshPty`) má vlastní spojení se stejným přihlášením jako SFTP. `AttachConnection` jde volat až po `TemplateApplied`.
+- Kopírování na místním disku dělá Windows (`NativeCopy`), malé soubory jdou souběžně. Dotaz na konflikt smí být otevřený jen jeden.
+- Proměnná `TWINFILE_DATA` spustí samostatnou instanci s vlastním nastavením, hodí se pro měření a zkoušky.
 - `RemoteEdit` přepisuje soubor na SFTP přímo (`OverwriteAsync`), aby zůstala práva, vlastník i odkaz.
 - `ExplorerReplacement` zapisuje do registru jen přes `IRegistryValues`, ať jde testovat bez Windows. Na Windows zatím neověřeno.
 

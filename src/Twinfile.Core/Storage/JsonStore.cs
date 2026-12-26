@@ -13,7 +13,10 @@ public static class JsonStore
 		Converters = { (JsonConverter)new JsonStringEnumConverter() }
 	};
 
-	public static string DataDirectory => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData, Environment.SpecialFolderOption.Create), "Twinfile");
+	/// <summary>Jiná složka s nastavením, například na flash disku nebo při měření. Taková aplikace běží vedle té běžné.</summary>
+	public static string? CustomDirectory { get; } = Environment.GetEnvironmentVariable("TWINFILE_DATA") is { Length: > 0 } path ? Path.GetFullPath(path) : null;
+
+	public static string DataDirectory => CustomDirectory ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData, Environment.SpecialFolderOption.Create), "Twinfile");
 
 	public static void ImportFrom(string oldDirectory, string newDirectory)
 	{

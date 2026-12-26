@@ -9,11 +9,12 @@ Správce souborů se dvěma panely po vzoru Total Commanderu a Průzkumníka. Je
 - **Dvě rozložení:** Commander (dva panely) a Explorer, přepínají se `Ctrl+L`. K tomu záložky a boční panel.
 - **Archivy jako složky:** ZIP, JAR, NUPKG, TAR, TAR.GZ, TGZ, 7Z a RAR.
 - **Vzdálená úložiště:** SFTP, SMB a S3. `F4` otevře soubor ze serveru v editoru a po každém uložení ho nahraje zpět.
+- **Přetažení do Průzkumníka:** i přímo z archivu nebo ze serveru, soubory se připraví až po puštění.
 - **Porovnání složek:** podle obsahu i data, s hromadným kopírováním a mazáním rozdílů.
 - **Porovnání souborů:** po řádcích, volitelně bez ohledu na mezery.
 - **Prohlížeč velkých souborů:** text i šestnáctkové zobrazení, volba kódování, hledání.
 - **Hledání souborů:** podle názvu i obsahu.
-- **Git:** stav souborů v repozitáři. Kliknutí na větev dole nabídne přepnutí a založení větve, fetch, pull, push, odložení změn, commit s výběrem souborů a historii s grafem větví.
+- **Git:** stav souborů v repozitáři. Kliknutí na větev dole nabídne přepnutí a založení větve, fetch, pull, push, odložení změn, commit s výběrem souborů, zahození změn, sloučení a smazání větve a historii s grafem větví a detailem commitu.
 - **Štítky:** barevné označení souborů.
 - **Příkazová řádka a terminál** přímo v okně, ve složce na SFTP i terminál na serveru.
 - **Náhrada Průzkumníka:** složky, disky a `Win+E` se můžou otevírat v Twinfile, [návod](docs/windows.md).
@@ -61,6 +62,10 @@ dotnet run --project src/Twinfile -- D:\PersonalProjects
 
 Ve složce `publish` vznikne jediný soubor `Twinfile.exe`. Parametr `-Thumbprint` ho zároveň podepíše, viz [docs/podpis.md](docs/podpis.md). Na cílovém počítači nemusí být nainstalovaný .NET.
 
+## Webové rozhraní
+
+Zatím jen pro čtení: procházení, náhled, stahování a porovnání složek na serveru. Nastavení a zabezpečení popisuje [docs/web.md](docs/web.md).
+
 ## Výchozí zkratky
 
 | Zkratka | Akce |
@@ -90,18 +95,19 @@ Zkratky jdou změnit v Nastavení.
 |---|---|
 | `src/Twinfile.Core` | souborové systémy, kopírování, porovnání, hledání, Git, štítky, překlady |
 | `src/Twinfile` | okna, ovládací prvky a view modely |
+| `src/Twinfile.Web` | webové rozhraní |
 | `tests/Twinfile.Core.Tests` | testy jádra: kopírování, přesun, mazání, ZIP, synchronizace |
-| `tests/Twinfile.App.Tests` | testy aplikace; všechny testy spouští `dotnet test` |
+| `tests/Twinfile.App.Tests` | testy aplikace |
+| `tests/Twinfile.Web.Tests` | testy webu: přihlášení, povolené složky, stahování; všechny testy spouští `dotnet test` |
 
-Nastavení a štítky se ukládají do `%APPDATA%\Twinfile`. Hesla k serverům jdou uložit jen na Windows a šifrují se pro aktuální účet (DPAPI).
+Nastavení a štítky se ukládají do `%APPDATA%\Twinfile`, nebo do složky z proměnné prostředí `TWINFILE_DATA`. Hesla k serverům jdou uložit jen na Windows a šifrují se pro aktuální účet (DPAPI).
 
 České texty jsou přímo v kódu (`L.T("…")`, v XAML `{s:T '…'}`), anglický překlad je v `src/Twinfile.Core/Languages/en.json`.
 
 ## Plánováno
 
-- [Webové rozhraní](docs/web.md) pro přístup k souborům na serveru nebo NASu
-- Přetažení souborů ze SFTP, S3 a archivů do Průzkumníka
+- Zápis přes [webové rozhraní](docs/web.md): nahrávání, kopírování a mazání do koše
 
 ## Stav
 
-Verze 0.11.0. Zdrojový kód verze 0.7.0 byl 26. 12. 2026 obnoven dekompilací z publishe, protože původní repozitář se ztratil. Proto v něm chybí komentáře a větší část testů, některé lokální proměnné mají generické názvy a build hlásí varování na nullable typy.
+Verze 0.12.0. Zdrojový kód verze 0.7.0 byl 26. 12. 2026 obnoven dekompilací z publishe, protože původní repozitář se ztratil. Proto v něm chybí komentáře a větší část testů, některé lokální proměnné mají generické názvy a build hlásí varování na nullable typy.

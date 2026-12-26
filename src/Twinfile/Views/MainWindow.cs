@@ -1627,6 +1627,11 @@ public partial class MainWindow : Window
 			return;
 		}
 		_drag = new FileClip(tab.Location, tab.Targets, Cut: false);
+		if (OperatingSystem.IsWindows() && !(tab.FileSystem is LocalFileSystem))
+		{
+			DragRemote(press, _drag);
+			return;
+		}
 		DataTransfer data = new DataTransfer();
 		if (tab.FileSystem is LocalFileSystem)
 		{
@@ -1649,25 +1654,41 @@ public partial class MainWindow : Window
 		}
 	}
 
-	private void OnDragOver(PanelView panel, DragEventArgs e)
+	/// <summary>Soubory z archivu nebo ze serveru se rozbalí či stáhnou až po puštění v jiném programu.</summary>
+	private void DragRemote(PointerPressedEventArgs press, FileClip drag)
 	{
-		TabVm tab = panel.Vm.Tab;
-		int num;
-		if (tab != null)
+		string folder = _state.NewTempFolder();
+		DelayedFiles files = new DelayedFiles(ShellDrag.Paths(folder, drag.Entries.Select((FileEntry e) => e.Name)), async () =>
 		{
-			IFileSystem fileSystem = tab.FileSystem;
-			if (fileSystem != null && fileSystem.CanWrite)
+			string what = drag.Entries.Count == 1 ? "„" + drag.Entries[0].Name + "“" : Format.Items(drag.Entries.Count);
+			Twinfile.Core.FileSystems.Location target = new Twinfile.Core.FileSystems.Location(LocalFileSystem.Instance, folder);
+			OperationResult? result = await RunCopyAsync(L.F($"Připravuji {what}"), (CopyEngine engine, JobVm job) => engine.RunAsync(CopyEngine.Items(drag.Source, drag.Entries, target), move: false, job, job.Token));
+			if (result == null)
 			{
-				num = (((object)_drag != null || e.DataTransfer.Contains(DataFormat.File)) ? 1 : 0);
-				goto IL_003f;
+				throw new OperationCanceledException();
+			}
+			// Na zavření okna s chybami cílový program čekat nemá.
+			Dispatcher.UIThread.Post(async () => await ShowErrorsAsync(result));
+		});
+		try
+		{
+			ShellDrag.Start(press, files);
+		}
+		finally
+		{
+			_drag = null;
+			if (files.IsUnused)
+			{
+				Directory.Delete(folder);
 			}
 		}
-		num = 0;
-		goto IL_003f;
-		IL_003f:
-		bool flag = (byte)num != 0;
-		bool flag2 = (object)_drag != null && e.KeyModifiers.HasFlag(KeyModifiers.Shift);
-		e.DragEffects = (flag ? ((!flag2) ? DragDropEffects.Copy : DragDropEffects.Move) : DragDropEffects.None);
+	}
+
+	private void OnDragOver(PanelView panel, DragEventArgs e)
+	{
+		bool allowed = panel.Vm.Tab is { FileSystem.CanWrite: true } && (_drag != null || e.DataTransfer.Contains(DataFormat.File));
+		bool move = _drag != null && e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+		e.DragEffects = !allowed ? DragDropEffects.None : move ? DragDropEffects.Move : DragDropEffects.Copy;
 		e.Handled = true;
 	}
 

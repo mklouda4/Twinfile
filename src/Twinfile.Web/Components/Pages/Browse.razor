@@ -1,0 +1,134 @@
+@page "/browse"
+@inject SharedFolders Folders
+
+<PageTitle>@(Path is { Length: > 0 } ? Path[(Path.LastIndexOf('/') + 1)..] : Folder) – Twinfile</PageTitle>
+@if (_items == null)
+{
+    return; // stav 404, obsah doplní NotFound
+}
+
+<div class="page-head">
+    <div>
+        <h1>@(Path == "" ? Folder : Path![(Path!.LastIndexOf('/') + 1)..])</h1>
+        <Breadcrumbs Folder="@(Folder!)" Path="@(Path!)" />
+    </div>
+    <a class="btn" href="@Links.Compare(Path == "" ? Folder! : Folder + "/" + Path)"><Icon Name="git-compare" />Porovnat</a>
+</div>
+
+@if (_items.Count == 0)
+{
+    <div class="card empty">Složka je prázdná.</div>
+}
+else
+{
+    <div class="card">
+        <table class="table table-stack files">
+            <caption class="sr-only">Obsah složky, @Links.Number(_items.Count) položek</caption>
+            <thead>
+                <tr>@Header("name", "Jméno") @Header("size", "Velikost", "num") @Header("time", "Změněno")<th scope="col"><span class="sr-only">Akce</span></th></tr>
+            </thead>
+            <tbody>
+                @if (Path != "")
+                {
+                    <tr><td colspan="4"><a class="file" href="@Links.Browse(Folder!, _parent)"><Icon Name="arrow-up" />O úroveň výš</a></td></tr>
+                }
+                @foreach (FileEntry item in _items.Skip((_page - 1) * PageSize).Take(PageSize))
+                {
+                    <tr>
+                        <td>
+                            <a class="file" href="@(item.IsDirectory ? Links.Browse(Folder!, item.Path) : Links.View(Folder!, item.Path))">
+                                <Icon Name="@(item.IsDirectory ? "folder" : "file")" Label="@(item.IsDirectory ? "Složka" : null)" /><span>@item.Name</span>
+                                @if (item.IsLink)
+                                {
+                                    <Icon Name="link" Label="Odkaz" />
+                                }
+                            </a>
+                        </td>
+                        <td class="num nowrap" data-label="@(item.IsDirectory ? null : "Velikost")">@(item.IsDirectory ? "" : Links.Size(item.Size))</td>
+                        <td class="nowrap" data-label="Změněno">@Links.Time(item.ModifiedUtc)</td>
+                        <td class="actions">
+                            @if (!item.IsDirectory)
+                            {
+                                <a class="btn icon ghost small" href="@Links.Download(Folder!, item.Path)" aria-label="@($"Stáhnout {item.Name}")" title="Stáhnout"><Icon Name="download" /></a>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+    <div class="list-end">
+        <span class="muted small">@Links.Number(_items.Count) položek, @Links.Size(_items.Sum(i => i.Size))</span>
+        @if (_pages > 1)
+        {
+            <nav class="btn-row" aria-label="Stránky">
+                @if (_page > 1)
+                {
+                    <a class="btn small" rel="prev" href="@Address(Sort, Desc, _page - 1)">Předchozí</a>
+                }
+                <span class="small">@_page z @_pages</span>
+                @if (_page < _pages)
+                {
+                    <a class="btn small" rel="next" href="@Address(Sort, Desc, _page + 1)">Další</a>
+                }
+            </nav>
+        }
+    </div>
+}
+
+@code {
+    private const int PageSize = 500;
+
+    private List<FileEntry>? _items;
+    private string _parent = "";
+    private int _page = 1;
+    private int _pages = 1;
+
+    [CascadingParameter] private HttpContext Http { get; set; } = null!;
+
+    [SupplyParameterFromQuery] private string? Folder { get; set; }
+
+    [SupplyParameterFromQuery] private string? Path { get; set; }
+
+    [SupplyParameterFromQuery] private string? Sort { get; set; }
+
+    [SupplyParameterFromQuery] private bool Desc { get; set; }
+
+    [SupplyParameterFromQuery] private int Page { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        Path ??= "";
+        Sort = Sort is "size" or "time" ? Sort : "name";
+        try
+        {
+            SharedFolder shared = Folders.Get(Folder);
+            IReadOnlyList<FileEntry> all = await shared.ListAsync(Path, Http.RequestAborted);
+            StringComparer names = StringComparer.Create(CultureInfo.GetCultureInfo("cs-CZ"), System.Globalization.CompareOptions.IgnoreCase | System.Globalization.CompareOptions.NumericOrdering);
+            IOrderedEnumerable<FileEntry> sorted = all.OrderByDescending(e => e.IsDirectory);
+            sorted = (Sort, Desc) switch
+            {
+                ("size", false) => sorted.ThenBy(e => e.Size),
+                ("size", true) => sorted.ThenByDescending(e => e.Size),
+                ("time", false) => sorted.ThenBy(e => e.ModifiedUtc),
+                ("time", true) => sorted.ThenByDescending(e => e.ModifiedUtc),
+                (_, true) => sorted.ThenByDescending(e => e.Name, names),
+                _ => sorted
+            };
+            _items = [.. sorted.ThenBy(e => e.Name, names)];
+            _parent = shared.GetParent(Path) ?? "";
+            _pages = Math.Max(1, (_items.Count + PageSize - 1) / PageSize);
+            _page = Math.Clamp(Page, 1, _pages);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Http.Response.StatusCode = StatusCodes.Status404NotFound;
+        }
+    }
+
+    private string Address(string? sort, bool desc, int page) =>
+        Links.Browse(Folder!, Path!) + $"&sort={sort}" + (desc ? "&desc=true" : "") + (page > 1 ? $"&page={page}" : "");
+
+    private RenderFragment Header(string key, string text, string? css = null) =>
+        @<th scope="col" class="@css" aria-sort="@(Sort != key ? null : Desc ? "descending" : "ascending")"><a href="@Address(key, Sort == key && !Desc, 1)">@text<Icon Name="arrow-up" /></a></th>;
+}

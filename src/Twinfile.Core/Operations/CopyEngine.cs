@@ -12,6 +12,11 @@ namespace Twinfile.Core.Operations;
 
 public sealed class CopyEngine(Func<FileEntry, FileEntry, CancellationToken, Task<ConflictDecision>> onConflict)
 {
+	/// <summary>Větší soubory se kopírují po jednom, disk vytíží i samotné.</summary>
+	private const long LargeFile = 16777216L;
+
+	private const int MaxThreads = 16;
+
 	private sealed record Step(IFileSystem From, FileEntry Entry, IFileSystem To, string TargetPath);
 
 	public static IReadOnlyList<CopyItem> Items(Location sourceDirectory, IEnumerable<FileEntry> entries, Location target)
@@ -124,88 +129,28 @@ public sealed class CopyEngine(Func<FileEntry, FileEntry, CancellationToken, Tas
 				}
 			}
 			ConflictChoice? forAll = null;
-			foreach (Step f in files)
+			Lock state = new Lock();
+			// Na konflikty se odpovídá po jednom, i když se kopíruje souběžně.
+			using SemaphoreSlim conflicts = new SemaphoreSlim(1, 1);
+			List<IDisposable?> readers = items.Select(i => i.Source.FileSystem).Distinct().Select(fs => fs.BeginRead()).ToList();
+			try
 			{
-				ct.ThrowIfCancellationRequested();
-				Report(f.Entry.Path, force: true);
-				long before = bytesDone;
-				try
+				int threads = Threads(files);
+				if (threads > 1)
 				{
-					if (badDirectories.Any((string b) => IsInside(f.To, b, f.TargetPath)))
-					{
-						throw new IOException(L.T("Cílovou složku se nepodařilo vytvořit."));
-					}
-					string target = f.TargetPath;
-					FileEntry existing = await f.To.FindAsync(target, ct);
-					if ((object)existing == null)
-					{
-						goto IL_0d4f;
-					}
-					if (existing.IsDirectory)
-					{
-						throw new IOException(L.T("V cíli je složka se stejným jménem."));
-					}
-					if (await IsSamePlaceAsync(f, existing))
-					{
-						throw new IOException(L.T("Zdroj a cíl jsou stejné."));
-					}
-					ConflictChoice? conflictChoice = forAll;
-					if (!conflictChoice.HasValue)
-					{
-						ConflictDecision conflictDecision = await onConflict(f.Entry, existing, ct);
-						conflictChoice = conflictDecision.Choice;
-						if (conflictDecision.ApplyToAll)
-						{
-							forAll = conflictChoice;
-						}
-					}
-					if (conflictChoice == ConflictChoice.Cancel)
-					{
-						throw new OperationCanceledException();
-					}
-					if (conflictChoice == ConflictChoice.OverwriteOlder)
-					{
-						conflictChoice = ((!(existing.ModifiedUtc < f.Entry.ModifiedUtc)) ? ConflictChoice.Skip : ConflictChoice.Overwrite);
-					}
-					if (conflictChoice == ConflictChoice.Skip)
-					{
-						skipped++;
-						bytesDone += f.Entry.Size;
-						failedSources.Add(f.Entry.Path);
-						continue;
-					}
-					if (conflictChoice == ConflictChoice.KeepBoth)
-					{
-						target = await FreeNameAsync(f.To, target, ct);
-					}
-					goto IL_0d4f;
-					IL_0d4f:
-					await using (Stream source = await f.From.OpenReadAsync(f.Entry.Path, ct))
-					{
-						await using CountingStream counting = new CountingStream(source, (int n) =>
-						{
-							bytesDone += n;
-							Report(f.Entry.Path, force: false);
-						});
-						await f.To.WriteAsync(target, counting, f.Entry.ModifiedUtc, ct);
-					}
-					bytesDone = before + f.Entry.Size;
-					if (move && MustWait(f))
-					{
-						deleteLater.Add(f);
-					}
-					else if (move)
-					{
-						await f.From.DeleteAsync(f.Entry, ct);
-					}
-					int num = filesDone;
-					filesDone = num + 1;
+					ParallelOptions options = new ParallelOptions { MaxDegreeOfParallelism = threads, CancellationToken = ct };
+					await Parallel.ForEachAsync(files.Where(f => f.Entry.Size < LargeFile), options, async (f, token) => await CopyFileAsync(f, token));
 				}
-				catch (Exception ex3) when (IsExpected(ex3, ct))
+				foreach (Step f in threads > 1 ? files.Where(f => f.Entry.Size >= LargeFile) : files)
 				{
-					bytesDone = before + f.Entry.Size;
-					errors.Add(new OperationError(f.Entry.Path, ex3.Message));
-					failedSources.Add(f.Entry.Path);
+					await CopyFileAsync(f, ct);
+				}
+			}
+			finally
+			{
+				foreach (IDisposable? reader in readers)
+				{
+					reader?.Dispose();
 				}
 			}
 			HashSet<IFileSystem> sources = (move ? items.Select((CopyItem i) => i.Source.FileSystem).ToHashSet() : new HashSet<IFileSystem>());
@@ -262,6 +207,138 @@ public sealed class CopyEngine(Func<FileEntry, FileEntry, CancellationToken, Tas
 				await batches[item4].CommitAsync(ct);
 			}
 			Report("", force: true);
+			async Task CopyFileAsync(Step f, CancellationToken token)
+			{
+				token.ThrowIfCancellationRequested();
+				Report(f.Entry.Path, force: f.Entry.Size >= LargeFile);
+				long counted = 0L;
+				try
+				{
+					if (badDirectories.Any((string b) => IsInside(f.To, b, f.TargetPath)))
+					{
+						throw new IOException(L.T("Cílovou složku se nepodařilo vytvořit."));
+					}
+					for (int attempt = 1; ; attempt++)
+					{
+						(string? target, bool replace) = await ChooseTargetAsync(f, token);
+						if (target == null)
+						{
+							lock (state)
+							{
+								skipped++;
+								failedSources.Add(f.Entry.Path);
+							}
+							return;
+						}
+						try
+						{
+							await TransferAsync(target, replace);
+							break;
+						}
+						catch (IOException ex) when (!replace && attempt < 5 && f.To is LocalFileSystem && NativeCopy.AlreadyExists(ex))
+						{
+							// Cíl mezitím vznikl, takže je to obyčejný konflikt.
+						}
+					}
+					if (move && !MustWait(f))
+					{
+						await f.From.DeleteAsync(f.Entry, token);
+					}
+					lock (state)
+					{
+						if (move && MustWait(f))
+						{
+							deleteLater.Add(f);
+						}
+						filesDone++;
+					}
+				}
+				catch (Exception ex) when (IsExpected(ex, token))
+				{
+					lock (state)
+					{
+						errors.Add(new OperationError(f.Entry.Path, ex.Message));
+						failedSources.Add(f.Entry.Path);
+					}
+				}
+				finally
+				{
+					Count(f.Entry.Size);
+				}
+				async Task TransferAsync(string target, bool replace)
+				{
+					if (OperatingSystem.IsWindows() && f.From is LocalFileSystem && f.To is LocalFileSystem)
+					{
+						Action<long>? onProgress = f.Entry.Size < 1048576 ? null : Count;
+						await LocalFileSystem.CopyFileAsync(f.Entry.Path, target, replace, onProgress, token);
+						return;
+					}
+					long read = 0L;
+					await using Stream source = await f.From.OpenReadAsync(f.Entry.Path, token);
+					await using CountingStream counting = new CountingStream(source, (int n) => Count(read += n));
+					if (f.To is LocalFileSystem local && !replace)
+					{
+						await local.WriteNewAsync(target, counting, f.Entry.ModifiedUtc, token);
+						return;
+					}
+					await f.To.WriteAsync(target, counting, f.Entry.ModifiedUtc, token);
+				}
+				void Count(long done)
+				{
+					lock (state)
+					{
+						bytesDone += done - counted;
+						counted = done;
+					}
+					Report(f.Entry.Path, force: false);
+				}
+			}
+			// Cílová cesta a jestli se má přepsat; null znamená přeskočit.
+			async Task<(string? Target, bool Replace)> ChooseTargetAsync(Step f, CancellationToken token)
+			{
+				if (await f.To.FindAsync(f.TargetPath, token) is not { } existing)
+				{
+					return (f.TargetPath, false);
+				}
+				if (existing.IsDirectory)
+				{
+					throw new IOException(L.T("V cíli je složka se stejným jménem."));
+				}
+				await conflicts.WaitAsync(token);
+				try
+				{
+					if (await IsSamePlaceAsync(f, existing))
+					{
+						throw new IOException(L.T("Zdroj a cíl jsou stejné."));
+					}
+					ConflictChoice choice;
+					if (forAll is { } known)
+					{
+						choice = known;
+					}
+					else
+					{
+						ConflictDecision decision = await onConflict(f.Entry, existing, token);
+						choice = decision.Choice;
+						if (decision.ApplyToAll)
+						{
+							forAll = choice;
+						}
+					}
+					return choice switch
+					{
+						ConflictChoice.Cancel => throw new OperationCanceledException(),
+						ConflictChoice.Skip => (null, false),
+						ConflictChoice.OverwriteOlder when existing.ModifiedUtc >= f.Entry.ModifiedUtc => (null, false),
+						ConflictChoice.KeepBoth => (await FreeNameAsync(f.To, f.TargetPath, token), false),
+						_ => (f.TargetPath, true)
+					};
+				}
+				finally
+				{
+					conflicts.Release();
+				}
+			}
 			// Dvě různé cesty můžou přes odkaz vést na tutéž položku. Přesun by ji přepsal sebou samou a pak smazal.
 			async Task<bool> IsSamePlaceAsync(Step step, FileEntry existing)
 			{
@@ -284,8 +361,16 @@ public sealed class CopyEngine(Func<FileEntry, FileEntry, CancellationToken, Tas
 			}
 			void Report(string name, bool force)
 			{
-				if (progress != null && (force || clock.ElapsedMilliseconds - lastReport >= 100))
+				if (progress == null)
 				{
+					return;
+				}
+				lock (state)
+				{
+					if (!force && clock.ElapsedMilliseconds - lastReport < 100)
+					{
+						return;
+					}
 					lastReport = clock.ElapsedMilliseconds;
 					progress.Report(new CopyProgress(name, bytesDone, totalBytes, filesDone, files.Count, (double)bytesDone / Math.Max(clock.Elapsed.TotalSeconds, 0.001)));
 				}
@@ -307,6 +392,22 @@ public sealed class CopyEngine(Func<FileEntry, FileEntry, CancellationToken, Tas
 			}
 			return false;
 		}
+	}
+
+	/// <summary>Souběžně jen na disk bez pohyblivých hlav. Na server a do archivu jde zapisovat jen po jednom.</summary>
+	private static int Threads(List<Step> files)
+	{
+		if (files.Count < 2 || files.Any(f => f.To is not LocalFileSystem || !f.From.ReadsInParallel))
+		{
+			return 1;
+		}
+		// Archiv může mít soubory lišící se jen velikostí písmen; ty musí jít po sobě, aby se druhý zeptal na přepsání.
+		if (files.Select(f => f.TargetPath).Distinct(StringComparer.OrdinalIgnoreCase).Count() != files.Count)
+		{
+			return 1;
+		}
+		IEnumerable<string> paths = files.Select(f => f.TargetPath).Concat(files.Where(f => f.From is LocalFileSystem).Select(f => f.Entry.Path));
+		return paths.Select(p => Path.GetPathRoot(p) ?? "").Distinct(StringComparer.OrdinalIgnoreCase).Any(NativeCopy.IsSpinning) ? 1 : MaxThreads;
 	}
 
 	private static async Task PlanAsync(IFileSystem from, FileEntry entry, IFileSystem to, string target, List<Step> directories, List<Step> files, List<OperationError> errors, HashSet<string> failed, CancellationToken ct)

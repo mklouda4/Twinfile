@@ -121,8 +121,10 @@ public sealed class CopyTests : IDisposable
 		await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
 			await Copying.Run(await Copying.Items(_t.At("a"), _t.At("b"), "1.txt", "2.txt"), move: false, ConflictChoice.Cancel));
 
+		// Druhý soubor se mohl zkopírovat souběžně, než přišla odpověď. Konfliktní cíl i zdroj musí zůstat.
 		Assert.Equal("target", _t.Read("b/1.txt"));
-		Assert.Equal(["1.txt"], _t.Tree("b"));
+		Assert.Equal(["1.txt", "2.txt"], _t.Tree("a"));
+		Assert.Empty(_t.Tree("b").Except(["1.txt", "2.txt"]));
 	}
 
 	[Theory]

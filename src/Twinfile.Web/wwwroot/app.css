@@ -1,0 +1,60 @@
+@font-face {
+  font-family: "Inter Variable";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("fonts/inter-latin-ext-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Inter Variable";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("fonts/inter-latin-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* Vlastní akcent (tyrkysová jako v desktopu), zbytek je ze společného design systému. */
+:root { --palette-accent-600: #0f766e; --palette-accent-700: #115e59; --palette-accent-50: #e6f4f2; --palette-accent-100: #cdeae6; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --palette-accent-300-dark: #4fd1c5; --palette-accent-200-dark: #8ee6dc; --palette-accent-900-dark: #133532; }
+}
+:root[data-theme="dark"] { --palette-accent-300-dark: #4fd1c5; --palette-accent-200-dark: #8ee6dc; --palette-accent-900-dark: #133532; }
+
+.skip { position: absolute; inset-inline-start: var(--space-3); inset-block-start: -10rem; z-index: 50; padding: var(--space-2) var(--space-3); background: var(--color-surface); border-radius: var(--radius-md); }
+.skip:focus { inset-block-start: var(--space-3); }
+#content:focus { outline: none; }
+
+.layout:not(.menu-open) .menu-backdrop { display: none; }
+.sidebar { display: flex; flex-direction: column; }
+.sidebar-end { margin-top: auto; padding-top: var(--space-4); display: grid; gap: var(--space-3); justify-items: start; }
+.plain { max-width: 36rem; margin-inline: auto; }
+
+.folder-card { display: flex; align-items: center; gap: var(--space-3); color: var(--color-text); }
+.folder-card.card + .folder-card.card { margin-top: 0; }
+.folder-card:hover { border-color: var(--color-accent); text-decoration: none; }
+
+.crumbs ol { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); list-style: none; margin: var(--space-1) 0 0; padding: 0; font-size: var(--font-size-sm); }
+.crumbs li { display: flex; align-items: center; gap: var(--space-1); min-width: 0; overflow-wrap: anywhere; }
+.crumbs .icon { width: 0.875rem; height: 0.875rem; color: var(--color-text-muted); }
+
+.file { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.file > span { overflow-wrap: anywhere; }
+.file .icon { flex: none; }
+.files td { vertical-align: middle; }
+.files th a { display: inline-flex; align-items: center; gap: var(--space-1); min-height: 1.5rem; color: inherit; }
+.files th .icon { width: 0.875rem; height: 0.875rem; visibility: hidden; }
+.files th[aria-sort] .icon { visibility: visible; }
+.files th[aria-sort="descending"] .icon { rotate: 180deg; }
+.files .num { text-align: end; }
+.files .actions { width: 1%; }
+
+.list-end { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); margin-top: var(--space-3); }
+.preview { overflow: auto; max-height: 75dvh; margin: 0; white-space: pre; font-size: var(--font-size-sm); tab-size: 4; }
+.preview-image { text-align: center; }
+.preview-image img { max-width: 100%; height: auto; }
+
+@media (max-width: 50rem) {
+  .files .num { text-align: start; }
+}

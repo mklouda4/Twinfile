@@ -25,6 +25,9 @@ public sealed class GitHistoryList : RowCanvas
 
 	private IReadOnlyList<GitGraphRow> _rows = Array.Empty<GitGraphRow>();
 
+	/// <summary>Kurzor přešel na jiný commit.</summary>
+	public event Action<GitCommit>? Selected;
+
 	public IReadOnlyList<GitGraphRow> Rows
 	{
 		get => _rows;
@@ -34,6 +37,7 @@ public sealed class GitHistoryList : RowCanvas
 			_columns = Math.Clamp(value.SelectMany(r => r.Lines).Select(l => Math.Max(l.From, l.To) + 1).DefaultIfEmpty(1).Max(), 1, MaxColumns);
 			CursorRow = 0;
 			Scroll = 0.0;
+			Select(0);
 		}
 	}
 
@@ -133,7 +137,7 @@ public sealed class GitHistoryList : RowCanvas
 		int row = RowAt(e.GetPosition(this));
 		if (row >= 0)
 		{
-			CursorRow = row;
+			Select(row);
 			ShowCursor();
 		}
 	}
@@ -143,9 +147,18 @@ public sealed class GitHistoryList : RowCanvas
 		base.OnKeyDown(e);
 		if (!e.Handled && Count > 0 && Moved(e.Key) is { } row)
 		{
-			CursorRow = row;
+			Select(row);
 			ShowCursor();
 			e.Handled = true;
+		}
+	}
+
+	private void Select(int row)
+	{
+		CursorRow = row;
+		if (row < Count)
+		{
+			Selected?.Invoke(_rows[row].Commit);
 		}
 	}
 }

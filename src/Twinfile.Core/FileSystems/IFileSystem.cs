@@ -50,6 +50,15 @@ public interface IFileSystem : IAsyncDisposable
 		return Task.FromResult(path);
 	}
 
+	/// <summary>Jde číst víc souborů najednou a zrychlí se tím?</summary>
+	bool ReadsInParallel => false;
+
+	/// <summary>Oznámí čtení mnoha souborů. Archiv může do uvolnění zůstat otevřený, místo aby se otevíral pro každý zvlášť.</summary>
+	IDisposable? BeginRead()
+	{
+		return null;
+	}
+
 	Task<IWriteBatch> BeginBatchAsync(CancellationToken ct = default(CancellationToken))
 	{
 		return Task.FromResult((IWriteBatch)NoBatch.Instance);

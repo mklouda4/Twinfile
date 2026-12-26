@@ -2,9 +2,11 @@
   <Folder Name="/src/">
     <Project Path="src/Twinfile.Core/Twinfile.Core.csproj" />
     <Project Path="src/Twinfile/Twinfile.csproj" />
+    <Project Path="src/Twinfile.Web/Twinfile.Web.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Twinfile.App.Tests/Twinfile.App.Tests.csproj" />
     <Project Path="tests/Twinfile.Core.Tests/Twinfile.Core.Tests.csproj" />
+    <Project Path="tests/Twinfile.Web.Tests/Twinfile.Web.Tests.csproj" />
   </Folder>
 </Solution>

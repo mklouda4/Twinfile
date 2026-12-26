@@ -27,6 +27,8 @@ public partial class MainWindow
 		IReadOnlyList<GitBranch> branches = await Task.Run(() => GitClient.BranchesAsync(root));
 		bool hasStash = await Task.Run(() => GitClient.HasStashAsync(root));
 
+		bool merging = await Task.Run(() => GitClient.IsMergingAsync(root));
+
 		MenuItem switchTo = new MenuItem { Header = L.T("Přepnout větev"), IsEnabled = branches.Any(b => !b.Current) };
 		foreach (GitBranch branch in branches)
 		{
@@ -35,6 +37,16 @@ public partial class MainWindow
 			item.IsChecked = branch.Current;
 			item.IsEnabled = !branch.Current;
 			switchTo.Items.Add(item);
+		}
+		MenuItem merge = new MenuItem { Header = L.T("Sloučit do aktuální větve"), IsEnabled = !merging && branches.Any(b => !b.Current) };
+		MenuItem delete = new MenuItem { Header = L.T("Smazat větev"), IsEnabled = branches.Any(b => !b.Current && !b.Remote) };
+		foreach (GitBranch branch in branches.Where(b => !b.Current))
+		{
+			merge.Items.Add(Item(branch.Name, () => GitJobAsync(panel, root, L.F($"Slučuji {branch.Name}"), ct => GitClient.MergeAsync(root, branch, ct))));
+			if (!branch.Remote)
+			{
+				delete.Items.Add(Item(branch.Name, () => DeleteBranchAsync(panel, root, branch)));
+			}
 		}
 		MenuItem pop = Item(L.T("Vrátit odložené změny"), () => GitJobAsync(panel, root, L.T("Vracím odložené změny"), ct => GitClient.StashPopAsync(root, ct)));
 		pop.IsEnabled = hasStash;
@@ -46,6 +58,12 @@ public partial class MainWindow
 		menu.Items.Add(new Separator());
 		menu.Items.Add(switchTo);
 		menu.Items.Add(Item(L.T("Nová větev…"), () => NewBranchAsync(panel, root)));
+		menu.Items.Add(merge);
+		if (merging)
+		{
+			menu.Items.Add(Item(L.T("Zrušit slučování…"), () => AbortMergeAsync(panel, root)));
+		}
+		menu.Items.Add(delete);
 		menu.Items.Add(new Separator());
 		menu.Items.Add(Item(L.T("Zjistit novinky (fetch)"), () => GitJobAsync(panel, root, L.T("Zjišťuji novinky na serveru"), ct => GitClient.FetchAsync(root, ct))));
 		menu.Items.Add(Item(Counted(L.T("Stáhnout (pull)"), git.Behind), () => GitJobAsync(panel, root, L.T("Stahuji ze serveru"), ct => GitClient.PullAsync(root, ct))));
@@ -78,6 +96,26 @@ public partial class MainWindow
 		}
 	}
 
+	private async Task DeleteBranchAsync(PanelView panel, string root, GitBranch branch)
+	{
+		bool merged = await Task.Run(() => GitClient.IsMergedAsync(root, branch));
+		string text = merged
+			? L.F($"Smazat větev „{branch.Name}“? Její commity už jsou v aktuální větvi, takže se nic neztratí.")
+			: L.F($"Smazat větev „{branch.Name}“? Má commity, které v aktuální větvi nejsou, a můžeš o ně přijít.");
+		if (await Dialogs.ConfirmAsync(this, L.T("Smazat větev"), text, L.T("Smazat")))
+		{
+			await GitJobAsync(panel, root, L.F($"Mažu větev {branch.Name}"), ct => GitClient.DeleteBranchAsync(root, branch, ct));
+		}
+	}
+
+	private async Task AbortMergeAsync(PanelView panel, string root)
+	{
+		if (await Dialogs.ConfirmAsync(this, L.T("Zrušit slučování"), L.T("Vrátit se do stavu před slučováním? Rozpracované řešení konfliktů se zahodí."), L.T("Zrušit slučování")))
+		{
+			await GitJobAsync(panel, root, L.T("Ruším slučování"), ct => GitClient.AbortMergeAsync(root, ct));
+		}
+	}
+
 	private Task PushAsync(PanelView panel, string root)
 	{
 		return GitJobAsync(panel, root, L.T("Odesílám na server"), ct => GitClient.PushAsync(root, ct));
@@ -97,6 +135,7 @@ public partial class MainWindow
 				}
 			});
 		};
+		window.Discarded += async () => await GuardAsync(RefreshAsync);
 		window.Show(this);
 		return Task.CompletedTask;
 	}

@@ -68,6 +68,12 @@ public sealed class ZipFileSystem(string archivePath) : IFileSystem, IAsyncDispo
 
 	private Batch? _batch;
 
+	private readonly Lock _readersLock = new Lock();
+
+	private readonly Stack<(ZipArchive Zip, (DateTime, long) Stamp)> _readers = new Stack<(ZipArchive, (DateTime, long))>();
+
+	private int _reading;
+
 	public string ArchivePath => archivePath;
 
 	public string Id => "zip:" + archivePath;
@@ -77,6 +83,8 @@ public sealed class ZipFileSystem(string archivePath) : IFileSystem, IAsyncDispo
 	public bool CanWrite => true;
 
 	public bool PreservesTimestamps => true;
+
+	public bool ReadsInParallel => true;
 
 	public StringComparer NameComparer => StringComparer.Ordinal;
 
@@ -154,15 +162,99 @@ public sealed class ZipFileSystem(string archivePath) : IFileSystem, IAsyncDispo
 	public async Task<Stream> OpenReadAsync(string path, CancellationToken ct = default(CancellationToken))
 	{
 		string key = (await TreeAsync(ct)).GetKey(path);
-		ZipArchive zipArchive = await Task.Run(() => ZipFile.OpenRead(archivePath), ct);
+		Lease lease = await Task.Run(Rent, ct);
 		try
 		{
-			return new OwningStream((zipArchive.GetEntry(key) ?? throw new FileNotFoundException(path)).Open(), zipArchive);
+			return new OwningStream((lease.Zip.GetEntry(key) ?? throw new FileNotFoundException(path)).Open(), lease);
 		}
 		catch
 		{
-			zipArchive.Dispose();
+			lease.Dispose();
 			throw;
+		}
+	}
+
+	/// <summary>
+	/// Otevření znamená načíst seznam všech souborů, takže při rozbalování by čas rostl s druhou mocninou jejich počtu.
+	/// Mimo hromadné čtení se archiv hned zavírá, aby ho mohl kdokoli přepsat nebo smazat.
+	/// </summary>
+	public IDisposable BeginRead()
+	{
+		lock (_readersLock)
+		{
+			_reading++;
+		}
+		return new ReadSession(this);
+	}
+
+	private (DateTime, long) CurrentStamp()
+	{
+		FileInfo file = new FileInfo(archivePath);
+		return (file.LastWriteTimeUtc, file.Exists ? file.Length : -1);
+	}
+
+	private Lease Rent()
+	{
+		(DateTime, long) stamp = CurrentStamp();
+		lock (_readersLock)
+		{
+			while (_readers.TryPop(out var reader))
+			{
+				if (reader.Stamp == stamp)
+				{
+					return new Lease(this, reader.Zip, stamp);
+				}
+				reader.Zip.Dispose();
+			}
+		}
+		return new Lease(this, ZipFile.OpenRead(archivePath), stamp);
+	}
+
+	private sealed class Lease(ZipFileSystem owner, ZipArchive zip, (DateTime, long) stamp) : IDisposable
+	{
+		private int _disposed;
+
+		public ZipArchive Zip => zip;
+
+		public void Dispose()
+		{
+			if (Interlocked.Exchange(ref _disposed, 1) != 0)
+			{
+				return;
+			}
+			lock (owner._readersLock)
+			{
+				if (owner._reading > 0)
+				{
+					owner._readers.Push((zip, stamp));
+					return;
+				}
+			}
+			zip.Dispose();
+		}
+	}
+
+	private sealed class ReadSession(ZipFileSystem owner) : IDisposable
+	{
+		private int _disposed;
+
+		public void Dispose()
+		{
+			if (Interlocked.Exchange(ref _disposed, 1) != 0)
+			{
+				return;
+			}
+			lock (owner._readersLock)
+			{
+				if (--owner._reading > 0)
+				{
+					return;
+				}
+				while (owner._readers.TryPop(out var reader))
+				{
+					reader.Zip.Dispose();
+				}
+			}
 		}
 	}
 

@@ -46,7 +46,10 @@ public partial class App : Application
 			{
 				Program.Instance?.Listen((string? path) => Dispatcher.UIThread.Post(() => window.OpenFromOutside(path)));
 			};
-			RepairExplorerReplacement();
+			if (JsonStore.CustomDirectory == null)
+			{
+				RepairExplorerReplacement();
+			}
 			classicDesktopStyleApplicationLifetime.Exit += (object? _, ControlledApplicationLifetimeExitEventArgs _) =>
 			{
 				state.CleanTemp();

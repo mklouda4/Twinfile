@@ -28,6 +28,8 @@ public sealed class LocalFileSystem : IFileSystem, IAsyncDisposable
 
 	public bool PreservesTimestamps => true;
 
+	public bool ReadsInParallel => true;
+
 	public StringComparer NameComparer
 	{
 		get
@@ -112,9 +114,48 @@ public sealed class LocalFileSystem : IFileSystem, IAsyncDisposable
 		})), ct);
 	}
 
-	public async Task WriteAsync(string path, Stream content, DateTime? modifiedUtc, CancellationToken ct = default(CancellationToken))
+	/// <summary>Zkopíruje soubor na disku přímo ve Windows.</summary>
+	/// <param name="replace">Přepsat existující soubor; do dokončení kopie zůstane ten původní.</param>
+	internal static Task CopyFileAsync(string source, string target, bool replace, Action<long>? onProgress, CancellationToken ct)
 	{
-		string temp = path + "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".twtmp";
+		return Task.Run(() =>
+		{
+			if (!replace)
+			{
+				NativeCopy.Copy(source, target, onProgress, ct);
+				return;
+			}
+			string temp = target + "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".twtmp";
+			NativeCopy.Copy(source, temp, onProgress, ct);
+			try
+			{
+				File.Move(temp, target, overwrite: true);
+			}
+			catch
+			{
+				File.SetAttributes(temp, FileAttributes.Normal);
+				File.Delete(temp);
+				throw;
+			}
+		}, ct);
+	}
+
+	public Task WriteAsync(string path, Stream content, DateTime? modifiedUtc, CancellationToken ct = default(CancellationToken))
+	{
+		return WriteAsync(path, content, modifiedUtc, overwrite: true, ct);
+	}
+
+	/// <summary>Jako <see cref="WriteAsync(string, Stream, DateTime?, CancellationToken)"/>, ale existující soubor nepřepíše.</summary>
+	internal Task WriteNewAsync(string path, Stream content, DateTime? modifiedUtc, CancellationToken ct)
+	{
+		return WriteAsync(path, content, modifiedUtc, overwrite: false, ct);
+	}
+
+	private static async Task WriteAsync(string path, Stream content, DateTime? modifiedUtc, bool overwrite, CancellationToken ct)
+	{
+		// Nový soubor nemá co poškodit, takže se zapíše rovnou; přejmenování by u mnoha malých souborů zdržovalo.
+		string temp = overwrite ? path + "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".twtmp" : path;
+		bool created = false;
 		try
 		{
 			FileStreamOptions options = new FileStreamOptions
@@ -127,16 +168,19 @@ public sealed class LocalFileSystem : IFileSystem, IAsyncDisposable
 			};
 			await using (FileStream target = new FileStream(temp, options))
 			{
+				created = true;
 				await content.CopyToAsync(target, 1048576, ct);
+				if (modifiedUtc is { } modified)
+				{
+					File.SetLastWriteTimeUtc(target.SafeFileHandle, modified);
+				}
 			}
-			if (modifiedUtc.HasValue)
+			if (overwrite)
 			{
-				DateTime valueOrDefault = modifiedUtc.GetValueOrDefault();
-				File.SetLastWriteTimeUtc(temp, valueOrDefault);
+				File.Move(temp, path, overwrite: true);
 			}
-			File.Move(temp, path, overwrite: true);
 		}
-		catch
+		catch when (created)
 		{
 			try
 			{

@@ -17,6 +17,9 @@ public sealed record GitBranch(string Name, bool Remote, bool Current);
 /// <param name="Refs">Větve a značky, které na commit ukazují; první je ta aktuální.</param>
 public sealed record GitCommit(string Id, string ShortId, IReadOnlyList<string> Parents, IReadOnlyList<string> Refs, string Author, DateTime TimeUtc, string Subject);
 
+/// <param name="Path">Cesta od kořene repozitáře; u smazaného souboru ta původní.</param>
+public sealed record GitCommitFile(string Path, string? OldPath, GitState State);
+
 /// <summary>Volá nainstalovaný git, takže platí uživatelovo nastavení, přihlášení i hooky.</summary>
 public static class GitClient
 {
@@ -73,6 +76,77 @@ public static class GitClient
 	public static Task CreateBranchAsync(string root, string name, CancellationToken ct = default)
 	{
 		return RunAsync(root, ct, "switch", "-c", name);
+	}
+
+	/// <summary>Sloučí větev do aktuální. Při konfliktu zůstane slučování rozdělané.</summary>
+	public static async Task MergeAsync(string root, GitBranch branch, CancellationToken ct = default)
+	{
+		try
+		{
+			// Celé jméno, aby nerozhodla stejnojmenná značka; popis by ho ale opsal, proto vlastní.
+			string message = (branch.Remote ? "Merge remote-tracking branch '" : "Merge branch '") + branch.Name + "'";
+			await RunAsync(root, ct, "merge", "--no-edit", "-m", message, FullName(branch));
+		}
+		catch (IOException) when (!ct.IsCancellationRequested)
+		{
+			if (await IsMergingAsync(root, ct))
+			{
+				throw new IOException(L.T("Některé změny si odporují. Uprav soubory označené jako konflikt a pak dej commit, nebo slučování zruš."));
+			}
+			throw;
+		}
+	}
+
+	public static async Task<bool> IsMergingAsync(string root, CancellationToken ct = default)
+	{
+		return (await StartAsync(root, null, ct, "rev-parse", "--verify", "--quiet", "MERGE_HEAD")).ExitCode == 0;
+	}
+
+	public static Task AbortMergeAsync(string root, CancellationToken ct = default)
+	{
+		return RunAsync(root, ct, "merge", "--abort");
+	}
+
+	/// <summary>Jsou všechny commity větve i v té aktuální? Pokud ne, smazáním by se ztratily.</summary>
+	public static async Task<bool> IsMergedAsync(string root, GitBranch branch, CancellationToken ct = default)
+	{
+		return (await StartAsync(root, null, ct, "merge-base", "--is-ancestor", FullName(branch), "HEAD")).ExitCode == 0;
+	}
+
+	/// <summary>Smaže místní větev, i nesloučenou; ověření je na volajícím (<see cref="IsMergedAsync"/>).</summary>
+	public static Task DeleteBranchAsync(string root, GitBranch branch, CancellationToken ct = default)
+	{
+		return branch.Remote ? throw new ArgumentException(null, nameof(branch)) : RunAsync(root, ct, "branch", "-D", "--", branch.Name);
+	}
+
+	private static string FullName(GitBranch branch) => (branch.Remote ? "refs/remotes/" : "refs/heads/") + branch.Name;
+
+	/// <summary>Vrátí soubory do stavu z posledního commitu.</summary>
+	/// <param name="remove">Dostane soubory, které se přepíšou nebo zmizí, a má je uklidit (do koše).</param>
+	public static async Task DiscardAsync(string root, IReadOnlyList<GitChange> changes, Func<IReadOnlyCollection<string>, Task> remove, CancellationToken ct = default)
+	{
+		if (changes.Any(c => c.State == GitState.Conflicted))
+		{
+			throw new IOException(L.T("Soubor s konfliktem takhle zahodit nejde. Vyřeš ho, nebo zruš celé slučování."));
+		}
+		string[] tracked = changes.Where(c => c.State != GitState.Untracked)
+			.SelectMany(c => c.OldPath == null ? new[] { c.Path } : new[] { c.Path, c.OldPath }).ToArray();
+		if (tracked.Length > 0)
+		{
+			// Ověřit dřív, než soubory zmizí: bez commitu není z čeho je vrátit.
+			await RunAsync(root, ct, "rev-parse", "--verify", "--quiet", "HEAD");
+		}
+		string[] present = changes.Select(c => (c.Path, Full: Path.Combine(root, c.Path.Replace('/', Path.DirectorySeparatorChar))))
+			.Where(p => File.Exists(p.Full) || (p.Path.EndsWith('/') && Directory.Exists(p.Full)))
+			.Select(p => Path.TrimEndingDirectorySeparator(p.Full)).ToArray();
+		if (present.Length > 0)
+		{
+			await remove(present);
+		}
+		if (tracked.Length > 0)
+		{
+			await CheckAsync(root, Paths(tracked), CancellationToken.None, "--literal-pathspecs", "restore", "--source=HEAD", "--staged", "--worktree", "--pathspec-from-file=-", "--pathspec-file-nul");
+		}
 	}
 
 	public static Task FetchAsync(string root, CancellationToken ct = default)
@@ -136,12 +210,12 @@ public static class GitClient
 	}
 
 	/// <summary>
-	/// Uložený obsah souboru v posledním commitu, nebo null, když v něm není. Bez filtrů, protože ty si repozitář
+	/// Uložený obsah souboru v commitu, nebo null, když v něm není. Bez filtrů, protože ty si repozitář
 	/// nastavuje sám a spouštějí programy; soubor z LFS se proto ukáže jen jako odkaz.
 	/// </summary>
-	public static async Task<byte[]?> CommittedAsync(string root, string path, CancellationToken ct = default)
+	public static async Task<byte[]?> CommittedAsync(string root, string path, string revision = "HEAD", CancellationToken ct = default)
 	{
-		Result result = await StartAsync(root, null, ct, "cat-file", "blob", "HEAD:" + path);
+		Result result = await StartAsync(root, null, ct, "cat-file", "blob", revision + ":" + path);
 		return result.ExitCode == 0 ? result.Output : null;
 	}
 
@@ -162,6 +236,32 @@ public static class GitClient
 				return new GitCommit(parts[0], parts[1], parts[2].Split(' ', StringSplitOptions.RemoveEmptyEntries), RefNames(parts[3]),
 					parts[4], DateTimeOffset.FromUnixTimeSeconds(long.Parse(parts[5])).UtcDateTime, parts[6]);
 			}).ToList();
+	}
+
+	public static async Task<string> MessageAsync(string root, GitCommit commit, CancellationToken ct = default)
+	{
+		return (await RunAsync(root, ct, "log", "-1", "--no-show-signature", "--format=%B", commit.Id)).Trim();
+	}
+
+	/// <summary>Soubory změněné commitem; u sloučení proti větvi, do které se slučovalo.</summary>
+	public static async Task<IReadOnlyList<GitCommitFile>> FilesAsync(string root, GitCommit commit, CancellationToken ct = default)
+	{
+		string[] what = commit.Parents.Count == 0 ? new[] { "--root", commit.Id } : new[] { commit.Parents[0], commit.Id };
+		string text = await RunAsync(root, ct, new[] { "diff-tree", "-r", "-z", "-M", "--no-commit-id", "--name-status" }.Concat(what).ToArray());
+		string[] parts = text.Split('\0', StringSplitOptions.RemoveEmptyEntries);
+		List<GitCommitFile> files = new List<GitCommitFile>();
+		for (int i = 0; i + 1 < parts.Length; i += 2)
+		{
+			char kind = parts[i][0];
+			if (kind is 'R' or 'C' && i + 2 < parts.Length)
+			{
+				files.Add(new GitCommitFile(parts[i + 2], parts[i + 1], GitState.Renamed));
+				i++;
+				continue;
+			}
+			files.Add(new GitCommitFile(parts[i + 1], null, kind switch { 'A' => GitState.Added, 'D' => GitState.Deleted, _ => GitState.Modified }));
+		}
+		return files;
 	}
 
 	private static IReadOnlyList<string> RefNames(string decoration)

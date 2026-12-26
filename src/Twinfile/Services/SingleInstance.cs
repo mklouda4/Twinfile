@@ -4,9 +4,11 @@ using System.Diagnostics;
 using System.IO;
 using System.IO.Pipes;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using Twinfile.Core.Storage;
 
 namespace Twinfile.App.Services;
 
@@ -43,13 +45,18 @@ public sealed class SingleInstance : IDisposable
 	{
 		get
 		{
+			string name = "Twinfile-" + Environment.UserName;
+			if (JsonStore.CustomDirectory is { } directory)
+			{
+				name += "-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(directory)), 0, 8);
+			}
 			if (!OperatingSystem.IsWindows())
 			{
 				// Na Linuxu má vlastní relaci každý terminál, takže by se aplikace navzájem nenašly.
-				return "Twinfile-" + Environment.UserName;
+				return name;
 			}
 			using Process process = Process.GetCurrentProcess();
-			return $"Twinfile-{Environment.UserName}-{process.SessionId}";
+			return $"{name}-{process.SessionId}";
 		}
 	}
 
