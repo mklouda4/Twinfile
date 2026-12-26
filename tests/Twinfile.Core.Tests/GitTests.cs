@@ -69,6 +69,31 @@ public abstract class GitRepositoryTest : IDisposable
 
 public sealed class GitBranchTests : GitRepositoryTest
 {
+	/// <summary>Stejně se chová i připojený disk: git vrací skutečné umístění, panel ale ukazuje to otevřené.</summary>
+	[Theory]
+	[InlineData("odkaz")]
+	[InlineData("odkaz/slozka")]
+	public async Task Changes_are_found_in_a_repository_opened_through_a_link(string opened)
+	{
+		_t.Write("repo/slozka/novy.txt", "x");
+		_t.Link("odkaz", "repo");
+
+		GitSnapshot status = (await GitClient.StatusAsync(_t[opened]))!;
+
+		Assert.Equal(_t["odkaz"], status.Root);
+		Assert.Single(status.Changes);
+	}
+
+	/// <summary>Odkaz dovnitř repozitáře nesmí za kořen vydávat složku, ve které leží.</summary>
+	[Fact]
+	public async Task Link_into_a_repository_keeps_the_real_root()
+	{
+		_t.Write("repo/slozka/novy.txt", "x");
+		_t.Link("odkaz", "repo/slozka");
+
+		Assert.Equal(Root, (await GitClient.StatusAsync(_t["odkaz"]))!.Root);
+	}
+
 	[Fact]
 	public async Task Branch_can_be_created_and_switched()
 	{

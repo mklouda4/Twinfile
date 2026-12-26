@@ -13,7 +13,7 @@ Zdrojáky byly 26. 12. 2026 obnoveny dekompilací z publishe `Twinfile-win-x64.z
 
 ## Struktura
 - `src/Twinfile.Core` – souborové systémy (lokální, ZIP, TAR, SFTP, SMB, S3), kopírování, porovnání, Git, štítky, jazyky
-- `src/Twinfile.Web` – web jen pro čtení, Blazor vykreslený na serveru bez trvalého spojení. K souborům se smí jen přes `SharedFolder`, který hlídá `..` a odkazy. UI stojí na DesignSystem (`wwwroot/css/ds` needitovat).
+- `src/Twinfile.Web` – Blazor vykreslený na serveru bez trvalého spojení. Na serveru jen pro čtení a k souborům jen přes `SharedFolder`, který hlídá `..` a odkazy. `Explorer/` je správce celého disku a zapíná se jen s `LocalOnly` v Development (klíč z `web.ps1`); na serveru se nesmí dát zapnout. Skripty jsou moduly ve `wwwroot/js` (`ui.js` společné), texty v nich `t("…")` se stejným `en.json`; chybějící překlad hlídá test. UI stojí na DesignSystem (`wwwroot/css/ds` needitovat).
 - `src/Twinfile` – UI: `Views`, `Controls`, `ViewModels`, `Services`
 
 Texty v UI jsou česky přímo v kódu (`L.T("…")`, v XAML `{s:T '…'}`), anglický překlad je v `src/Twinfile.Core/Languages/en.json`.
@@ -23,13 +23,16 @@ Texty v UI jsou česky přímo v kódu (`L.T("…")`, v XAML `{s:T '…'}`), ang
 - Kopírování na místním disku dělá Windows (`NativeCopy`), malé soubory jdou souběžně. Dotaz na konflikt smí být otevřený jen jeden.
 - Proměnná `TWINFILE_DATA` spustí samostatnou instanci s vlastním nastavením, hodí se pro měření a zkoušky.
 - `RemoteEdit` přepisuje soubor na SFTP přímo (`OverwriteAsync`), aby zůstala práva, vlastník i odkaz.
+- Web nastavení desktopu (`settings.json`) jen čte, vlastní připnutí, sekce a servery má v `web.json` (`Explorer/Sidebar.cs`). Připojení drží `Explorer/Servers.cs`, cesta na serveru je `Jméno|/složka`; S3 v testech zastupuje `FakeS3`.
+- `GitClient.StatusAsync` drží otevřenou cestu, git jinak na připojeném disku vrací skutečné umístění a značky v seznamu chybí.
 - `ExplorerReplacement` zapisuje do registru jen přes `IRegistryValues`, ať jde testovat bez Windows. Na Windows zatím neověřeno.
 
 ## Příkazy
     dotnet build
     dotnet test
     dotnet run --project src/Twinfile
-    ./publish.ps1 [-Thumbprint <otisk>]   # jeden exe do publish/, volitelně podepsaný
+    ./web.ps1                             # správce souborů v prohlížeči na http://localhost:5188
+    ./publish.ps1 [-Only Desktop|Web] [-Thumbprint <otisk>]   # Twinfile.exe a web do publish/, volitelně podepsané
 
 ## Požadavky uživatele
 - Důvod vzniku: Průzkumník je pomalý, Total Commander zastaralý a placený.

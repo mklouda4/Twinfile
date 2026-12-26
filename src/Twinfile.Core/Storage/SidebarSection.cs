@@ -1,6 +1,6 @@
 using System.Collections.Generic;
 
-namespace Twinfile.App.Services;
+namespace Twinfile.Core.Storage;
 
 public sealed class SidebarSection
 {

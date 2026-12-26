@@ -1,0 +1,77 @@
+@page "/explorer"
+@layout BareLayout
+@using Twinfile.Core.Localization
+
+<PageTitle>Twinfile</PageTitle>
+<div class="explorer" id="explorer">
+    <header class="ex-top">
+        <img class="brand-logo" src="favicon.ico" alt="" width="28" height="28" />
+        <h1>Twinfile</h1>
+        <div class="ex-tools">
+            <button class="btn icon small ghost" type="button" data-command="tree" aria-pressed="false" aria-label='@L.T("Strom složek")' title='@L.T("Strom složek (Ctrl+B)")'><Icon Name="list-tree" /></button>
+            <button class="btn icon small ghost" type="button" data-command="hidden" aria-pressed="false" aria-label='@L.T("Zobrazit skryté soubory")' title='@L.T("Zobrazit skryté soubory (Ctrl+H)")'><Icon Name="eye" /></button>
+            <button class="btn icon small ghost" type="button" data-command="compareFolders" aria-label='@L.T("Porovnat složky")' title='@L.T("Porovnat složky (Ctrl+D)")'><Icon Name="git-compare" /></button>
+            <button class="btn icon small ghost" type="button" data-command="compareFiles" aria-label='@L.T("Porovnat soubory")' title='@L.T("Porovnat soubory (Ctrl+Shift+D)")'><Icon Name="file-diff" /></button>
+            <button class="btn icon small ghost" type="button" data-command="upload" aria-label='@L.T("Nahrát soubory")' title='@L.T("Nahrát soubory")'><Icon Name="upload" /></button>
+            <button class="btn icon small ghost" type="button" data-command="uploadFolder" aria-label='@L.T("Nahrát složku")' title='@L.T("Nahrát složku")'><Icon Name="folder-up" /></button>
+        </div>
+        <div class="seg ex-layout" role="group" aria-label='@L.T("Rozložení")'>
+            <button type="button" data-panels="1" aria-pressed="false" aria-label='@L.T("Jeden panel")' title='@L.T("Jeden panel (Ctrl+L)")'><Icon Name="square" /></button>
+            <button type="button" data-panels="2" aria-pressed="true" aria-label='@L.T("Dva panely")' title='@L.T("Dva panely (Ctrl+L)")'><Icon Name="columns-2" /></button>
+        </div>
+        <button class="btn small ex-other" type="button" data-command="other">@L.T("Druhý panel")</button>
+        <div class="seg" role="group" aria-label='@L.T("Vzhled")'>
+            <button type="button" data-theme-choice="auto" aria-pressed="true" aria-label='@L.T("Podle systému")' title='@L.T("Podle systému")'><Icon Name="monitor" /></button>
+            <button type="button" data-theme-choice="light" aria-pressed="false" aria-label='@L.T("Světlý")' title='@L.T("Světlý")'><Icon Name="sun" /></button>
+            <button type="button" data-theme-choice="dark" aria-pressed="false" aria-label='@L.T("Tmavý")' title='@L.T("Tmavý")'><Icon Name="moon" /></button>
+        </div>
+        <select id="ex-language" aria-label='@L.T("Jazyk")'>
+            @foreach ((string id, string name) in L.Available)
+            {
+                <option value="@id" selected="@(id == L.Language)">@name</option>
+            }
+        </select>
+    </header>
+
+    <main class="ex-body">
+    <nav class="ex-tree"></nav>
+    <div class="ex-panels">
+        @foreach (string side in new[] { L.T("Levý panel"), L.T("Pravý panel") })
+        {
+            <section class="ex-panel" aria-label="@side">
+                <form class="ex-path">
+                    <button class="btn small ghost ex-places" type="button" aria-haspopup="menu" aria-expanded="false" title='@L.T("Disky, připnuté složky a servery")'>@L.T("Disky")<Icon Name="chevron-down" /></button>
+                    <button class="btn icon small ghost" type="button" data-up aria-label='@L.T("O složku výš")' title='@L.T("O složku výš (Backspace)")'><Icon Name="arrow-up" /></button>
+                    <input type="text" name="path" aria-label='@L.T("Cesta")' spellcheck="false" autocomplete="off" placeholder='@L.T(@"D:\Data nebo \\server\sdílení")' />
+                    <button class="btn icon small ghost" type="button" data-pin aria-haspopup="menu" aria-expanded="false" aria-label='@L.T("Připnout složku")' title='@L.T("Připnout složku")'><Icon Name="pin" /></button>
+                    <button class="btn icon small ghost" type="button" data-refresh aria-label='@L.T("Načíst znovu")' title='@L.T("Načíst znovu (Ctrl+R)")'><Icon Name="refresh-cw" /></button>
+                </form>
+                <div class="alert err ex-error" role="alert" hidden></div>
+                <div class="ex-head">
+                    <button type="button" data-sort="name">@L.T("Název")</button>
+                    <button type="button" data-sort="size">@L.T("Velikost")</button>
+                    <button type="button" data-sort="time">@L.T("Změněno")</button>
+                </div>
+                <div class="ex-list" role="listbox" tabindex="0" aria-multiselectable="true" aria-label="@(side + L.T(", soubory"))" aria-describedby="ex-help"><div class="ex-rows" role="presentation"></div></div>
+                <div class="ex-status small muted"></div>
+            </section>
+        }
+    </div>
+    </main>
+    <p class="sr-only" id="ex-help">@L.T("Tab přepíná panely, Shift+Tab ze seznamu odejde. Mezerník nebo Insert označí položku, Enter ji otevře.")</p>
+
+    <div class="ex-uploads"></div>
+    <div class="ex-jobs" aria-label='@L.T("Úlohy")' role="region"></div>
+    <div class="sr-only" role="status" id="ex-live"></div>
+
+    <footer class="ex-commands">
+        <button class="btn small" type="button" data-command="rename"><kbd>F2</kbd><Icon Name="pencil" />@L.T("Přejmenovat")</button>
+        <button class="btn small" type="button" data-command="view"><kbd>F3</kbd><Icon Name="eye" />@L.T("Zobrazit")</button>
+        <button class="btn small" type="button" data-command="copy"><kbd>F5</kbd><Icon Name="copy" />@L.T("Kopírovat")</button>
+        <button class="btn small" type="button" data-command="move"><kbd>F6</kbd><Icon Name="folder-input" />@L.T("Přesunout")</button>
+        <button class="btn small" type="button" data-command="folder"><kbd>F7</kbd><Icon Name="folder-plus" />@L.T("Nová složka")</button>
+        <button class="btn small" type="button" data-command="delete"><kbd>F8</kbd><Icon Name="trash-2" />@L.T("Smazat")</button>
+        <button class="btn small" type="button" data-command="download"><Icon Name="download" />@L.T("Stáhnout")</button>
+    </footer>
+</div>
+<script type="module" src="@Assets["js/explorer.js"]"></script>

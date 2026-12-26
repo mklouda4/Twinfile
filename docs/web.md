@@ -1,8 +1,32 @@
 # Webové rozhraní
 
-> Stav k 26. 12. 2026: část jen pro čtení je hotová v `src/Twinfile.Web`, zatím nikde nenasazená. Přihlášení proti skutečnému Authly a sestavení v Dockeru nejsou vyzkoušené.
+> Stav k 26. 12. 2026: v `src/Twinfile.Web` je správce souborů pro vlastní počítač a část jen pro čtení na server. Ta zatím není nikde nasazená. Přihlášení proti skutečnému Authly a sestavení v Dockeru nejsou vyzkoušené.
 
-## Nastavení
+## Na vlastním počítači
+
+    ./web.ps1               # ze zdrojových kódů, nejdřív se sestaví
+    "Twinfile Web.cmd"      # vydaná verze z publish.ps1, .NET není potřeba
+
+Otevře v prohlížeči správce se dvěma panely: disky, síťová sdílení (`\\server\sdílení`) i archivy jako složky, kopírování, přesun, mazání do koše, přejmenování, nová složka, náhled a stažení souboru nebo více položek jako ZIP. Disky a oblíbená místa jsou pod tlačítkem „Disky“ v adresním řádku. Klávesy jsou stejné jako v desktopu. Kopírování běží v programu, takže doběhne i po zavření stránky, ne ale po ukončení `web.ps1`.
+
+- Nahrávání: soubory i složky přetažením do panelu nebo na konkrétní složku, případně tlačítky nahoře. Nahrává stránka, takže ji do konce nezavírej; po přerušení se rozepsaný soubor zahodí a musí se nahrát znovu.
+- Strom složek (`Ctrl+B`) se rozbaluje jen ručně, klik otevře složku v aktivním panelu.
+- Porovnání složek (`Ctrl+D`) ukáže u každého souboru, co se s ním stane, a provede to až po potvrzení. Porovnání souborů (`Ctrl+Shift+D`) vezme dva označené, jinak soubor pod kurzorem a stejnojmenný v druhém panelu. Texty porovná po řádcích do 20 MB, u ostatních najde první rozdíl.
+- Skryté soubory (`Ctrl+H`) se standardně neukazují ani neporovnávají, stejně jako v desktopu.
+- Vlastní rychlý přístup: špendlík v adresním řádku, pravé tlačítko na složce nebo „…“ ve stromu připne složku do Rychlého přístupu či vlastní sekce.
+- Servery SFTP, SMB a S3 se přidávají ve stromu u skupiny Servery. Cesta na serveru se píše `Jméno|/složka`, sdílená složka se otevírá přímo jako `\\server\sdílení`. U SFTP se při prvním připojení potvrzuje otisk klíče. Uložená hesla šifruje Windows pro aktuální účet a do prohlížeče se neposílají.
+- Připnuté složky, sekce a servery z desktopu jsou vidět i tady, ale upravují se v desktopu. Co přidáš na webu, je v `%APPDATA%\Twinfile\web.json` a desktop to neukazuje.
+- Jazyk (čeština, angličtina) se přepíná vpravo nahoře a pamatuje si ho prohlížeč.
+
+- Web smí všechno, co účet, pod kterým běží. Pustí jen toho, kdo přijde z téhož počítače a má klíč z vypsané adresy. Klíč platí do ukončení webu, takže se k souborům nedostanou ani ostatní přihlášení na témže počítači.
+- Měnit něco jde jen s vlastní hlavičkou `X-Twinfile`, kterou cizí stránka v prohlížeči nepřidá.
+- Smazat natrvalo jde jen po výslovném potvrzení. Koš mají jen pevné disky.
+- Cesta dovnitř archivu se píše `D:\a.zip|/složka`.
+- Chybí: výpis sdílení na samotném `\\server`, Git a štítky. SFTP zatím není vyzkoušené proti skutečnému serveru.
+
+Tahle část se zapne jen v prostředí Development s `LocalOnly=true`. Na serveru není vůbec dostupná.
+
+## Nastavení na serveru
 
 | Proměnná prostředí | Význam |
 |---|---|
@@ -17,10 +41,6 @@ V Authly se založí klient typu Confidential se zapnutým PKCE a návratovou ad
     docker build -f src/Twinfile.Web/Dockerfile -t twinfile-web .
 
 Kontejner poslouchá na portu 8080. Složky se připojují jen pro čtení (`:ro`) a svazek `/keys` drží klíče k přihlašovací cookie.
-
-Vyzkoušení na vlastním počítači bez přihlášení, přístupné jen z něj:
-
-    dotnet run --project src/Twinfile.Web -- --environment Development --LocalOnly true --Folders:0:Name Data --Folders:0:Path D:\Data
 
 ## Proč
 
@@ -50,8 +70,9 @@ UI se píše znovu, protože seznamy, prohlížeč a porovnání jsou v desktopu
 
 ## Drag and drop (povinné)
 
-- [ ] Mezi panely a na konkrétní složku; přenos proběhne na serveru
-- [ ] Z počítače na web: soubory i celé složky, nahrávání po částech přes HTTP mimo Blazor, s navázáním po výpadku
+- [x] Mezi panely a na konkrétní složku; přenos proběhne na serveru (zatím jen na vlastním počítači)
+- [x] Z počítače na web: soubory i celé složky (zatím jen na vlastním počítači)
+- [ ] Nahrávání po částech s navázáním po výpadku
 - [ ] Z webu do počítače: prohlížeče spolehlivě umí nejvýš jeden soubor (Chrome, Edge), pro víc souborů a složky tlačítko „Stáhnout jako ZIP“
 
 ### Desktop
@@ -70,4 +91,4 @@ UI se píše znovu, protože seznamy, prohlížeč a porovnání jsou v desktopu
 
 1. Hotovo: testy jádra, hlavně kopírování a mazání.
 2. Hotovo, čeká na nasazení: web jen pro čtení: přihlášení, procházení, náhled, stahování, porovnání dvou složek.
-3. Zápis: nahrávání, kopírování, přesun, mazání do koše, drag and drop.
+3. Zápis: na vlastním počítači hotové kopírování, přesun, mazání do koše tažení mezi panely, nahrávání a synchronizace složek. Zbývá zápis na serveru.

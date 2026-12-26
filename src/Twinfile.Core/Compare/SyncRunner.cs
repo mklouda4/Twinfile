@@ -11,7 +11,8 @@ namespace Twinfile.Core.Compare;
 
 public static class SyncRunner
 {
-	public static async Task<OperationResult> RunAsync(Location left, Location right, IEnumerable<(CompareItem Item, SyncAction Action)> plan, IProgress<CopyProgress>? progress = null, CancellationToken ct = default(CancellationToken))
+	/// <param name="permanent">Strany, na kterých se maže rovnou natrvalo, protože tam koš není a uživatel s tím souhlasil.</param>
+	public static async Task<OperationResult> RunAsync(Location left, Location right, IEnumerable<(CompareItem Item, SyncAction Action)> plan, IProgress<CopyProgress>? progress = null, CancellationToken ct = default(CancellationToken), IReadOnlySet<SyncAction>? permanent = null)
 	{
 		List<(CompareItem Item, SyncAction Action)> list = plan.ToList();
 		CopyEngine engine = new CopyEngine((FileEntry _, FileEntry _, CancellationToken _) => Task.FromResult(new ConflictDecision(ConflictChoice.Overwrite, ApplyToAll: true)));
@@ -63,7 +64,7 @@ public static class SyncRunner
 				ct.ThrowIfCancellationRequested();
 				try
 				{
-					if (!(fs is LocalFileSystem) || !RecycleBin.IsSupported)
+					if (!(fs is LocalFileSystem) || !RecycleBin.IsSupported || permanent?.Contains(side) == true)
 					{
 						await fs.DeleteAsync(e, ct);
 					}

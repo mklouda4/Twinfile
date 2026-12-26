@@ -72,36 +72,13 @@ public sealed class AppState
 		{
 			return new Location(value, (value is SftpFileSystem sftpFileSystem) ? sftpFileSystem.Home : value.Root);
 		}
-		if (secret == null)
+		Location home = await Connections.OpenAsync(profile, secret, ct);
+		// Sdílená složka se otevírá jako místní, nic se kvůli ní nedrží.
+		if (profile.Kind != ConnectionKind.Smb)
 		{
-			string protectedSecret = profile.ProtectedSecret;
-			if (protectedSecret != null)
-			{
-				secret = Secrets.Unprotect(protectedSecret);
-			}
+			_connected[profile] = home.FileSystem;
 		}
-		switch (profile.Kind)
-		{
-		case ConnectionKind.Smb:
-			if (OperatingSystem.IsWindows() && profile.User != "")
-			{
-				await SmbConnection.ConnectAsync(profile.Address, profile.User, secret);
-			}
-			return new Location(LocalFileSystem.Instance, profile.Address);
-		case ConnectionKind.S3:
-		{
-			S3FileSystem s3 = new S3FileSystem(new S3Options(profile.Address, profile.User, secret ?? "", profile.Region), profile.Name);
-			await s3.ListAsync("/", ct);
-			_connected[profile] = s3;
-			return new Location(s3, "/");
-		}
-		default:
-		{
-			SftpFileSystem sftpFileSystem2 = await SftpFileSystem.ConnectAsync(new SftpOptions(profile.Address, profile.Port, profile.User, secret, profile.PrivateKeyPath, profile.HostFingerprint), profile.Name, ct);
-			_connected[profile] = sftpFileSystem2;
-			return new Location(sftpFileSystem2, sftpFileSystem2.Home);
-		}
-		}
+		return home;
 	}
 
 	public async Task<string> MaterializeAsync(IFileSystem fs, FileEntry entry, CancellationToken ct)

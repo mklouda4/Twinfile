@@ -9,13 +9,25 @@ using Microsoft.Net.Http.Headers;
 using Twinfile.Core.FileSystems;
 using Twinfile.Web.Auth;
 using Twinfile.Web.Components;
+using Twinfile.Web.Explorer;
 using Twinfile.Web.Files;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.WebHost.ConfigureKestrel(o => o.AddServerHeader = false);
 builder.AddWebAuth();
-builder.Services.AddSingleton<SharedFolders>();
+// Správce celého počítače jen v místním režimu; na serveru zůstává čtení vyjmenovaných složek.
+bool local = builder.IsLocalOnly();
+if (local)
+{
+    builder.Services.AddSingleton<Sidebar>();
+    builder.Services.AddSingleton<Servers>();
+    builder.Services.AddSingleton<Places>();
+    builder.Services.AddSingleton<Jobs>();
+    builder.Services.AddSingleton<Comparisons>();
+    builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter()));
+}
+builder.Services.AddSingleton(services => new SharedFolders(services.GetRequiredService<IConfiguration>(), allowEmpty: local));
 builder.Services.AddSingleton<CompareLimit>();
 builder.Services.AddRazorComponents();
 // Čeština v HTML přímo, ne jako &#x…; entity.
@@ -41,7 +53,10 @@ builder.Services.Configure<ForwardedHeadersOptions>(o =>
 var app = builder.Build();
 _ = app.Services.GetRequiredService<SharedFolders>(); // chybné nastavení má zastavit start, ne až první stránku
 
-app.UseForwardedHeaders();
+if (!local)
+{
+    app.UseForwardedHeaders();
+}
 if (!app.Environment.IsDevelopment())
 {
     app.UseExceptionHandler("/error");
@@ -62,6 +77,36 @@ app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages:
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseAntiforgery();
+if (local)
+{
+    // Stránky nad vyjmenovanými složkami tu nemají co ukázat.
+    app.Use((context, next) =>
+    {
+        if (context.Request.Path == "/")
+        {
+            context.Response.Redirect("/explorer");
+            return Task.CompletedTask;
+        }
+        if (context.Request.Path == "/explorer")
+        {
+            // Místní režim má jediného uživatele, takže jazyk smí platit pro celý program.
+            Twinfile.Core.Localization.L.Use(context.Request.Cookies[ExplorerApi.LanguageCookie] ?? "cs");
+        }
+        return next();
+    });
+}
+else
+{
+    app.Use((context, next) =>
+    {
+        if (context.Request.Path.StartsWithSegments("/explorer"))
+        {
+            context.Response.StatusCode = StatusCodes.Status404NotFound;
+            return Task.CompletedTask;
+        }
+        return next();
+    });
+}
 
 app.MapStaticAssets().AllowAnonymous();
 app.MapGet("/health", () => "ok").AllowAnonymous();
@@ -112,6 +157,12 @@ app.MapPost("/logout", async (HttpContext context, IAntiforgery antiforgery) =>
     }
     return Results.LocalRedirect("/signed-out");
 }).AllowAnonymous();
+
+if (local)
+{
+    app.MapGet("/open", (string? key, LocalKey expected, HttpContext context) => expected.Open(context, key)).AllowAnonymous();
+    app.MapExplorer();
+}
 
 app.MapRazorComponents<App>();
 

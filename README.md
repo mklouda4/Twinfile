@@ -1,12 +1,12 @@
 # Twinfile
 
-Správce souborů se dvěma panely po vzoru Total Commanderu a Průzkumníka. Je napsaný v C# (.NET 10) s UI v Avalonii 12.
+Správce souborů se dvěma panely po vzoru Total Commanderu a Průzkumníka, jako program pro Windows i v prohlížeči. Je napsaný v C# (.NET 10), desktop v Avalonii 12 a web v Blazoru.
 
 ![Rozložení Commander se dvěma panely](docs/obrazky/commander.png)
 
 ## Co umí
 
-- **Dvě rozložení:** Commander (dva panely) a Explorer, přepínají se `Ctrl+L`. K tomu záložky a boční panel.
+- **Dvě rozložení:** Commander (dva panely) a Explorer, přepínají se `Ctrl+L`. K tomu záložky a boční panel s připnutými složkami, vlastními sekcemi, disky a servery.
 - **Archivy jako složky:** ZIP, JAR, NUPKG, TAR, TAR.GZ, TGZ, 7Z a RAR.
 - **Vzdálená úložiště:** SFTP, SMB a S3. `F4` otevře soubor ze serveru v editoru a po každém uložení ho nahraje zpět.
 - **Přetažení do Průzkumníka:** i přímo z archivu nebo ze serveru, soubory se připraví až po puštění.
@@ -34,9 +34,23 @@ Správce souborů se dvěma panely po vzoru Total Commanderu a Průzkumníka. Je
 
 ![Rozložení Explorer v tmavém motivu](docs/obrazky/explorer-tmavy.png)
 
+**Historie Gitu s grafem větví**
+
+![Historie Gitu](docs/obrazky/git.png)
+
 **Terminál v okně**
 
 ![Terminál](docs/obrazky/terminal.png)
+
+**Web ve světlém a tmavém režimu**
+
+![Web ve světlém režimu](docs/obrazky/web.jpg)
+
+![Web v tmavém režimu](docs/obrazky/web-tmavy.jpg)
+
+**Porovnání složek na webu**
+
+![Porovnání složek na webu](docs/obrazky/web-porovnani.jpg)
 
 ## Spuštění
 
@@ -60,11 +74,14 @@ dotnet run --project src/Twinfile -- D:\PersonalProjects
 ./publish.ps1
 ```
 
-Ve složce `publish` vznikne jediný soubor `Twinfile.exe`. Parametr `-Thumbprint` ho zároveň podepíše, viz [docs/podpis.md](docs/podpis.md). Na cílovém počítači nemusí být nainstalovaný .NET.
+Ve složce `publish` vznikne `Twinfile.exe` a vedle něj web: složka `web`, `web.ps1` a `Twinfile Web.cmd`, kterým se spouští. Celý obsah jde zkopírovat kamkoli, .NET na cílovém počítači být nemusí. Samotný desktop stačí jako jediný soubor `Twinfile.exe`.
+
+- `-Only Desktop` nebo `-Only Web` sestaví jen jednu část.
+- `-Thumbprint` programy zároveň podepíše, viz [docs/podpis.md](docs/podpis.md).
 
 ## Webové rozhraní
 
-Zatím jen pro čtení: procházení, náhled, stahování a porovnání složek na serveru. Nastavení a zabezpečení popisuje [docs/web.md](docs/web.md).
+`Twinfile Web.cmd` (nebo `./web.ps1`) otevře v prohlížeči správce souborů se dvěma panely nad celým počítačem, síťovými sdíleními i servery SFTP a S3. Má strom s připnutými složkami, nahrávání, stahování a porovnání složek i souborů. Dostane se k němu jen ten, kdo ho spustil. Na serveru je web zatím jen pro čtení: procházení, náhled, stahování a porovnání vyjmenovaných složek. Nastavení a zabezpečení popisuje [docs/web.md](docs/web.md).
 
 ## Výchozí zkratky
 
@@ -106,7 +123,7 @@ Nastavení a štítky se ukládají do `%APPDATA%\Twinfile`, nebo do složky z p
 
 ## Plánováno
 
-- Zápis přes [webové rozhraní](docs/web.md): nahrávání, kopírování a mazání do koše
+- [Webové rozhraní](docs/web.md): zápis na serveru
 
 ## Stav
 

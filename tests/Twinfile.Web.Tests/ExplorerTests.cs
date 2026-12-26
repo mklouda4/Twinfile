@@ -1,0 +1,612 @@
+using System.IO.Compression;
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Twinfile.Core.Localization;
+using Twinfile.Core.Tests;
+using Twinfile.Web.Explorer;
+
+namespace Twinfile.Web.Tests;
+
+/// <summary>Správce souborů v místním režimu. Všechno, co něco mění, pracuje jen v dočasné složce.</summary>
+public sealed class ExplorerTests : IDisposable
+{
+    private const string Key = "0123456789abcdef0123456789abcdef";
+
+    private readonly TestFolder _t = new();
+    private readonly WebApplicationFactory<Program> _host;
+
+    public ExplorerTests()
+    {
+        _t.Write("a/x.txt", "x", TestFolder.Time);
+        _t.Write("a/složka/y & z.txt", "yy");
+        _t.MakeDirectory("a/prázdná");
+        _t.MakeDirectory("b");
+        _host = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
+        {
+            b.UseEnvironment("Development");
+            b.UseSetting("LocalOnly", "true");
+            b.UseSetting("LocalKey", Key);
+            // Skutečné nastavení uživatele testy nesmí ani číst.
+            b.UseSetting("DataDirectory", _t["data"]);
+        });
+    }
+
+    public void Dispose()
+    {
+        _host.Dispose();
+        _t.Dispose();
+    }
+
+    [Theory]
+    [InlineData("localhost", "127.0.0.1", Key, 200)]
+    [InlineData("127.0.0.1", "127.0.0.1", Key, 200)]
+    [InlineData("[::1]", "::1", Key, 200)]
+    [InlineData("localhost", "127.0.0.1", null, 401)]
+    [InlineData("localhost", "127.0.0.1", "0123456789abcdef0123456789abcdeX", 401)]
+    [InlineData("utok.example", "127.0.0.1", Key, 401)]
+    [InlineData("localhost.utok.example", "127.0.0.1", Key, 401)]
+    [InlineData("localhost", "192.0.2.1", Key, 401)]
+    public async Task Only_this_computer_with_the_key(string name, string from, string? key, int expected)
+    {
+        foreach (string path in new[] { "/api/places", "/explorer" })
+        {
+            Assert.Equal(expected, (await Send(path, "", key == null ? "" : "Twinfile-5188=" + key)).Response.StatusCode);
+        }
+        HttpContext open = await Send("/open", "?key=" + key, "");
+        Assert.Equal(expected == 200 ? 302 : 401, open.Response.StatusCode);
+        Assert.Equal(expected == 200, open.Response.Headers.SetCookie.ToString().Contains("samesite=strict; httponly"));
+
+        Task<HttpContext> Send(string path, string query, string cookie) => _host.Server.SendAsync(c =>
+        {
+            c.Connection.RemoteIpAddress = IPAddress.Parse(from);
+            c.Request.Method = "GET";
+            c.Request.Scheme = "http";
+            c.Request.Host = new HostString(name, 5188);
+            c.Request.Path = path;
+            c.Request.QueryString = new QueryString(query);
+            c.Request.Headers.Cookie = cookie;
+        });
+    }
+
+    [Theory]
+    [InlineData("copy")]
+    [InlineData("delete")]
+    [InlineData("rename")]
+    [InlineData("folder")]
+    [InlineData("download")]
+    [InlineData("jobs/1/close")]
+    [InlineData("upload?path=x&name=y&mode=Overwrite")]
+    [InlineData("upload/folders")]
+    [InlineData("compare")]
+    [InlineData("compare/1/run")]
+    [InlineData("language")]
+    [InlineData("jobs/1/answer")]
+    public async Task Another_page_cannot_change_anything(string action)
+    {
+        HttpResponseMessage response = await Client(header: false).PostAsJsonAsync("/api/" + action,
+            new { path = _t["a"], name = "z", paths = new[] { _t["a/x.txt"] }, target = _t["b"], permanent = false, choice = "Skip", all = false });
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal(["prázdná/", "složka/", "složka/y & z.txt", "x.txt"], Sorted("a"));
+        Assert.Empty(Sorted("b"));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("a")]
+    [InlineData(@"..\a")]
+    [InlineData(@"\\?\C:\")]
+    [InlineData(@"\\.\PhysicalDrive0")]
+    [InlineData("//?/C:/")]
+    [InlineData(@"\\server")]
+    [InlineData(@"C:\neni-tu-zadna-takova-slozka")]
+    public async Task Bad_paths_are_explained(string path)
+    {
+        HttpResponseMessage response = await Client().GetAsync("/api/list?path=" + Uri.EscapeDataString(path));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.NotEqual("", (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("error").GetString());
+    }
+
+    /// <summary>Jen vyhodnocení cesty, žádný požadavek na změnu.</summary>
+    [Fact]
+    public async Task Whole_drive_or_archive_cannot_be_selected()
+    {
+        Places places = _host.Services.GetRequiredService<Places>();
+        ZipFile.CreateFromDirectory(_t["a"], _t["b/a.zip"]);
+        await Assert.ThrowsAsync<ExplorerException>(() => places.FindAsync([Path.GetPathRoot(_t.Root)!], default));
+        await Assert.ThrowsAsync<ExplorerException>(() => places.FindAsync([_t["b/a.zip"] + "|/"], default));
+        await Assert.ThrowsAsync<ExplorerException>(() => places.FindAsync([], default));
+        await Assert.ThrowsAsync<ExplorerException>(() => places.FindAsync([_t["a/x.txt"], _t["b/a.zip"]], default));
+        Assert.Equal("x.txt", (await places.FindAsync([_t["a/x.txt"]], default)).Entries.Single().Name);
+    }
+
+    [Fact]
+    public async Task Lists_folders_and_archives()
+    {
+        JsonElement list = await List(_t["a"]);
+        Assert.Equal(_t.Root, list.GetProperty("parent").GetString());
+        Assert.Equal(["prázdná", "složka", "x.txt"], Names(list));
+
+        ZipFile.CreateFromDirectory(_t["a"], _t["b/a.zip"]);
+        Assert.True((await List(_t["b"])).GetProperty("items")[0].GetProperty("archive").GetBoolean());
+        JsonElement zip = await List(_t["b/a.zip"] + "|/");
+        Assert.Contains("x.txt", Names(zip));
+        Assert.Equal(_t["b"], zip.GetProperty("parent").GetString());
+        JsonElement inner = await List(_t["b/a.zip"] + "|/složka");
+        Assert.Equal(["y & z.txt"], Names(inner));
+        Assert.Equal(_t["b/a.zip"] + "|/", inner.GetProperty("parent").GetString());
+        JsonElement preview = await Client().GetFromJsonAsync<JsonElement>("/api/preview?path=" + Uri.EscapeDataString(_t["b/a.zip"] + "|/x.txt"));
+        Assert.Equal("x", preview.GetProperty("preview").GetProperty("text").GetString());
+    }
+
+    [Fact]
+    public async Task Copies_and_moves()
+    {
+        await Run("copy", new { paths = new[] { _t["a/x.txt"], _t["a/složka"] }, target = _t["b"], move = false });
+        Assert.Equal(["složka/", "složka/y & z.txt", "x.txt"], Sorted("b"));
+        Assert.True(File.Exists(_t["a/x.txt"]));
+
+        _t.MakeDirectory("c");
+        await Run("copy", new { paths = new[] { _t["b/x.txt"] }, target = _t["c"], move = true });
+        Assert.Equal(["x.txt"], Sorted("c"));
+        Assert.False(File.Exists(_t["b/x.txt"]));
+    }
+
+    [Theory]
+    [InlineData("Overwrite", "x")]
+    [InlineData("Skip", "starý")]
+    [InlineData("Cancel", "starý")]
+    public async Task Asks_before_overwriting(string choice, string expected)
+    {
+        _t.Write("b/x.txt", "starý");
+        int id = await Start("copy", new { paths = new[] { _t["a/x.txt"] }, target = _t["b"], move = false });
+        JsonElement asking = await Wait(id, s => s == "asking");
+        Assert.Equal("x.txt", asking.GetProperty("conflict").GetProperty("name").GetString());
+        Assert.Equal("starý", _t.Read("b/x.txt"));
+
+        (await Client().PostAsJsonAsync($"/api/jobs/{id}/answer", new { choice, all = false })).EnsureSuccessStatusCode();
+        await Wait(id, s => s is "done" or "cancelled");
+        Assert.Equal(expected, _t.Read("b/x.txt"));
+    }
+
+    [Fact]
+    public async Task Closing_a_waiting_job_cancels_it()
+    {
+        _t.Write("b/x.txt", "starý");
+        int id = await Start("copy", new { paths = new[] { _t["a/x.txt"] }, target = _t["b"], move = true });
+        await Wait(id, s => s == "asking");
+        (await Client().PostAsJsonAsync($"/api/jobs/{id}/close", new { })).EnsureSuccessStatusCode();
+        await Wait(id, s => s == "cancelled");
+        Assert.Equal(("x", "starý"), (_t.Read("a/x.txt"), _t.Read("b/x.txt")));
+    }
+
+    [Fact]
+    public async Task Creates_renames_and_deletes()
+    {
+        HttpClient client = Client();
+        (await client.PostAsJsonAsync("/api/folder", new { path = _t["b"], name = "nová" })).EnsureSuccessStatusCode();
+        (await client.PostAsJsonAsync("/api/rename", new { path = _t["b/nová"], name = "Nová" })).EnsureSuccessStatusCode();
+        Assert.Equal("Nová", new DirectoryInfo(_t["b"]).GetDirectories().Single().Name);
+        foreach (string name in new[] { "", "..", "x/y", "Nová" })
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/folder", new { path = _t["b"], name })).StatusCode);
+        }
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/rename", new { path = _t["a/x.txt"], name = @"..\x.txt" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/rename", new { path = _t["a/x.txt"], name = "složka" })).StatusCode);
+
+        await Run("delete", new { paths = new[] { _t["a/složka"] }, permanent = true });
+        Assert.Equal(["prázdná/", "x.txt"], Sorted("a"));
+    }
+
+    [Fact]
+    public async Task Never_deletes_permanently_without_saying_so()
+    {
+        ZipFile.CreateFromDirectory(_t["a"], _t["b/a.zip"]);
+        HttpResponseMessage response = await Client().PostAsJsonAsync("/api/delete", new { paths = new[] { _t["b/a.zip"] + "|/x.txt" }, permanent = false });
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("x.txt", Names(await List(_t["b/a.zip"] + "|/")));
+    }
+
+    [Fact]
+    public async Task Downloads_a_file_as_it_is_and_a_folder_as_zip()
+    {
+        _t.Link("a/složka/zpět", "a");
+        HttpResponseMessage file = await Download(_t["a/x.txt"]);
+        Assert.Equal("x", await file.Content.ReadAsStringAsync());
+        Assert.Equal("x.txt", file.Content.Headers.ContentDisposition!.FileNameStar);
+
+        HttpResponseMessage folder = await Download(_t["a"]);
+        Assert.Equal("a.zip", folder.Content.Headers.ContentDisposition!.FileNameStar);
+        using ZipArchive zip = new(new MemoryStream(await folder.Content.ReadAsByteArrayAsync()));
+        Assert.Equal(["_nestaženo.txt", "a/prázdná/", "a/složka/y & z.txt", "a/x.txt"], zip.Entries.Select(e => e.FullName).Order(StringComparer.Ordinal));
+        using StreamReader reader = new(zip.GetEntry("a/složka/y & z.txt")!.Open());
+        Assert.Equal("yy", reader.ReadToEnd());
+        Assert.Equal(TestFolder.Time.ToLocalTime(), zip.GetEntry("a/x.txt")!.LastWriteTime.DateTime);
+    }
+
+    [Fact]
+    public async Task Uploads_into_new_folders_with_the_time()
+    {
+        await Upload("b", "nová/pod složka/ž & č.txt", "New", "obsah");
+        Assert.Equal("obsah", _t.Read("b/nová/pod složka/ž & č.txt"));
+        Assert.Equal(TestFolder.Time, File.GetLastWriteTimeUtc(_t["b/nová/pod složka/ž & č.txt"]));
+
+        (await Client().PostAsJsonAsync("/api/upload/folders", new { path = _t["b"], names = new[] { "prázdná/uvnitř" } })).EnsureSuccessStatusCode();
+        Assert.True(Directory.Exists(_t["b/prázdná/uvnitř"]));
+    }
+
+    [Fact]
+    public async Task Upload_reports_and_respects_existing_files()
+    {
+        JsonElement existing = await (await Client().PostAsJsonAsync("/api/upload/check", new { path = _t["a"], names = new[] { "x.txt", "nic.txt", "není/x.txt", "složka/y & z.txt" } })).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(["x.txt", "složka/y & z.txt"], existing.EnumerateArray().Select(e => e.GetProperty("name").GetString()));
+
+        await Upload("a", "x.txt", "New", "jiný", HttpStatusCode.BadRequest);
+        Assert.Equal("x", _t.Read("a/x.txt"));
+        await Upload("a", "x.txt", "KeepBoth", "druhý");
+        Assert.Equal(("x", "druhý"), (_t.Read("a/x.txt"), _t.Read("a/x (2).txt")));
+        await Upload("a", "x.txt", "Overwrite", "jiný");
+        Assert.Equal("jiný", _t.Read("a/x.txt"));
+        await Upload("a", "složka", "Overwrite", "soubor", HttpStatusCode.BadRequest);
+        Assert.True(Directory.Exists(_t["a/složka"]));
+    }
+
+    [Theory]
+    [InlineData("../ven.txt")]
+    [InlineData("nová/../../ven.txt")]
+    [InlineData(@"..\ven.txt")]
+    [InlineData("/ven.txt")]
+    [InlineData("C:ven.txt")]
+    [InlineData("x.txt:proud")]
+    [InlineData("")]
+    public async Task Upload_cannot_leave_the_folder(string name)
+    {
+        string before = string.Join("|", Directory.GetFileSystemEntries(_t.Root, "*", SearchOption.AllDirectories));
+        await Upload("b", name, "Overwrite", "zlo", HttpStatusCode.BadRequest);
+        Assert.Equal(before, string.Join("|", Directory.GetFileSystemEntries(_t.Root, "*", SearchOption.AllDirectories)));
+    }
+
+    [Fact]
+    public async Task Uploads_into_an_archive()
+    {
+        ZipFile.CreateFromDirectory(_t["a"], _t["b/a.zip"]);
+        HttpResponseMessage response = await Client().PostAsync($"/api/upload?path={Uri.EscapeDataString(_t["b/a.zip"] + "|/")}&name=nov%C3%BD.txt&mode=New", new StringContent("v zipu"));
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+        using ZipArchive zip = ZipFile.OpenRead(_t["b/a.zip"]);
+        using StreamReader reader = new(zip.GetEntry("nový.txt")!.Open());
+        Assert.Equal("v zipu", reader.ReadToEnd());
+    }
+
+    [Fact]
+    public async Task Tree_lists_only_folders()
+    {
+        JsonElement folders = await Client().GetFromJsonAsync<JsonElement>("/api/folders?path=" + Uri.EscapeDataString(_t["a"]));
+        Assert.Equal(["prázdná", "složka"], folders.EnumerateArray().Select(f => f.GetProperty("name").GetString()).Order(StringComparer.Ordinal));
+        Assert.Contains(_t["a/složka"].Replace('/', Path.DirectorySeparatorChar), folders.EnumerateArray().Select(f => f.GetProperty("path").GetString()));
+    }
+
+    [Fact]
+    public async Task Hidden_items_are_compared_only_on_request_and_never_shown_in_the_tree()
+    {
+        _t.Write("a/.git/config", "g");
+        if (OperatingSystem.IsWindows())
+        {
+            File.SetAttributes(_t["a/.git"], File.GetAttributes(_t["a/.git"]) | FileAttributes.Hidden);
+        }
+
+        Assert.DoesNotContain((await Compare()).Items, i => i.GetProperty("path").GetString() == ".git");
+        Assert.Contains((await Compare(hidden: true)).Items, i => i.GetProperty("path").GetString() == ".git");
+        JsonElement folders = await Client().GetFromJsonAsync<JsonElement>("/api/folders?path=" + Uri.EscapeDataString(_t["a"]));
+        Assert.DoesNotContain(folders.EnumerateArray(), f => f.GetProperty("name").GetString() == ".git");
+    }
+
+    [Fact]
+    public async Task Compares_folders_and_synchronizes_only_what_was_chosen()
+    {
+        _t.Write("b/x.txt", "jiný", TestFolder.Time.AddHours(1));
+        _t.Write("b/navíc.txt", "n");
+        _t.Write("b/zůstane.txt", "z");
+        (int id, JsonElement[] items) = await Compare();
+        Assert.Equal(["RightNewer", "LeftOnly", "LeftOnly", "RightOnly", "RightOnly"], new[] { "x.txt", "složka", "prázdná", "navíc.txt", "zůstane.txt" }.Select(n => items[At(n)].GetProperty("state").GetString()));
+
+        Dictionary<int, string> actions = new() { [At("x.txt")] = "CopyToLeft", [At("složka")] = "CopyToRight", [At("prázdná")] = "None", [At("navíc.txt")] = "CopyToRight" };
+        await Run($"compare/{id}/run", new { actions, permanent = false });
+        Assert.Equal("jiný", _t.Read("a/x.txt"));
+        Assert.Equal(["navíc.txt", "složka/", "složka/y & z.txt", "x.txt", "zůstane.txt"], Sorted("b"));
+        Assert.Equal(["prázdná/", "složka/", "složka/y & z.txt", "x.txt"], Sorted("a"));
+
+        int At(string name) => Array.FindIndex(items, i => i.GetProperty("path").GetString() == name);
+    }
+
+    [Fact]
+    public async Task Comparison_does_not_accept_unknown_items_or_permanent_deletion_without_saying_so()
+    {
+        (int id, _) = await Compare();
+        Assert.Equal(HttpStatusCode.BadRequest, (await Client().PostAsJsonAsync($"/api/compare/{id}/run", new { actions = new Dictionary<int, string> { [99] = "CopyToRight" }, permanent = true })).StatusCode);
+        (await Client().PostAsJsonAsync($"/api/compare/{id}/close", new { })).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.BadRequest, (await Client().GetAsync("/api/compare/" + id)).StatusCode);
+
+        ZipFile.CreateFromDirectory(_t["a"], _t["c.zip"]);
+        (id, JsonElement[] items) = await Compare(_t["c.zip"] + "|/");
+        int only = Array.FindIndex(items, i => i.GetProperty("state").GetString() == "RightOnly");
+        Assert.True(only >= 0);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Client().PostAsJsonAsync($"/api/compare/{id}/run", new { actions = new Dictionary<int, string> { [only] = "DeleteRight" }, permanent = false })).StatusCode);
+        Assert.Contains("x.txt", Names(await List(_t["c.zip"] + "|/")));
+    }
+
+    [Fact]
+    public async Task Compares_the_content_of_files()
+    {
+        _t.Write("b/1.txt", "a\nb  b\nc");
+        _t.Write("b/2.txt", "a\nb b\nc\nd");
+        File.WriteAllBytes(_t["b/1.bin"], [1, 0, 3]);
+        File.WriteAllBytes(_t["b/2.bin"], [1, 0, 4]);
+        Assert.Equal([0, 1, 0, 3], (await Diff("1.txt", "2.txt")).GetProperty("rows").EnumerateArray().Select(r => r[0].GetInt32()));
+        Assert.Equal([0, 0, 0, 3], (await Diff("1.txt", "2.txt", space: true)).GetProperty("rows").EnumerateArray().Select(r => r[0].GetInt32()));
+        JsonElement binary = await Diff("1.bin", "2.bin");
+        Assert.False(binary.GetProperty("text").GetBoolean());
+        Assert.Equal(2, binary.GetProperty("firstDifference").GetInt64());
+        Assert.Equal(JsonValueKind.Null, (await Diff("1.bin", "1.bin")).GetProperty("firstDifference").ValueKind);
+
+        Task<JsonElement> Diff(string left, string right, bool space = false) => Client().GetFromJsonAsync<JsonElement>($"/api/diff?left={Uri.EscapeDataString(_t["b/" + left])}&right={Uri.EscapeDataString(_t["b/" + right])}&space={space}");
+    }
+
+    [Fact]
+    public async Task Switches_the_language()
+    {
+        try
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, (await Client().PostAsJsonAsync("/api/language", new { code = "xx" })).StatusCode);
+            HttpResponseMessage response = await Client().PostAsJsonAsync("/api/language", new { code = "en" });
+            response.EnsureSuccessStatusCode();
+            Assert.Contains(response.Headers.GetValues("Set-Cookie"), c => c.StartsWith("Twinfile-Language=en"));
+            HttpClient client = Client();
+            client.DefaultRequestHeaders.Remove("Cookie");
+            client.DefaultRequestHeaders.Add("Cookie", $"Twinfile-5188={Key}; Twinfile-Language=en");
+            string page = await client.GetStringAsync("/explorer");
+            Assert.Contains("lang=\"en\"", page);
+            Assert.Contains("Folder tree", page);
+            Assert.Equal("item", (await client.GetFromJsonAsync<JsonElement>("/api/texts")).GetProperty("texts").GetProperty("položka").GetString());
+        }
+        finally
+        {
+            L.Use("cs");
+        }
+    }
+
+    /// <summary>Bez překladu by se v angličtině ukázal český text.</summary>
+    [Fact]
+    public void Every_text_is_translated()
+    {
+        string web = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../src/Twinfile.Web"));
+        IReadOnlyDictionary<string, string> english = L.Load("en");
+        List<string> missing = [];
+        int found = 0;
+        foreach (string file in Directory.GetFiles(Path.Combine(web, "wwwroot/js")).Concat(Directory.GetFiles(Path.Combine(web, "Explorer"))).Append(Path.Combine(web, "Components/Pages/Explorer.razor")))
+        {
+            string source = File.ReadAllText(file);
+            if (file.EndsWith(".js", StringComparison.Ordinal))
+            {
+                source = source.Replace(@"\\", @"\");
+            }
+            foreach (string text in Regex.Matches(source, "(?<![\\w.])(?:L\\.T|t)\\(@?\"([^\"]*)\"").Select(m => m.Groups[1].Value)
+                .Concat(Regex.Matches(source, "count\\([^\"]*\"([^\"]+)\", \"([^\"]+)\", \"([^\"]+)\"\\)").SelectMany(m => m.Groups.Values.Skip(1).Select(g => g.Value)))
+                .Concat(Regex.Matches(source, "L\\.F\\(\\$\"((?:[^\"{]|\\{[^}]*\\})*)\"").Select(m => { int n = 0; return Regex.Replace(m.Groups[1].Value, "\\{[^}]*\\}", _ => $"{{{n++}}}"); })))
+            {
+                found++;
+                if (!english.ContainsKey(text))
+                {
+                    missing.Add($"{Path.GetFileName(file)}: {text}");
+                }
+            }
+        }
+        Assert.True(found > 100);
+        Assert.Empty(missing);
+    }
+
+    [Fact]
+    public async Task Pinned_folders_and_sections_are_kept()
+    {
+        await Post("sidebar/pin", new { path = _t["a"], pinned = true });
+        await Post("sidebar/pin", new { path = _t["a"] + "\\", pinned = true });
+        await Post("sidebar/section", new { newName = "Práce" });
+        await Post("sidebar/section", new { newName = "Domov" });
+        await Post("sidebar/pin", new { path = _t["b"], section = "Práce", pinned = true });
+        await Post("sidebar/section", new { newName = "Práce" }, HttpStatusCode.BadRequest);
+        await Post("sidebar/section", new { newName = " " }, HttpStatusCode.BadRequest);
+        await Post("sidebar/pin", new { path = "nesmysl", pinned = true }, HttpStatusCode.BadRequest);
+        await Post("sidebar/section", new { name = "Domov", move = -1 });
+        JsonElement view = await Post("sidebar/section", new { name = "Práce", newName = "Firma" });
+
+        Assert.Equal(["a"], view.GetProperty("pinned").EnumerateArray().Select(f => f.GetProperty("name").GetString()));
+        Assert.Equal(["Domov", "Firma"], view.GetProperty("sections").EnumerateArray().Select(f => f.GetProperty("name").GetString()));
+        // Nové spuštění webu čte ze souboru.
+        SidebarView again = new Sidebar(_host.Services.GetRequiredService<IConfiguration>()).View();
+        Assert.Equal(_t["b"], again.Sections[1].Folders.Single().Path);
+
+        await Post("sidebar/section/remove", new { name = "Firma" });
+        view = await Post("sidebar/pin", new { path = _t["a"], pinned = false });
+        Assert.Equal(0, view.GetProperty("pinned").GetArrayLength());
+        Assert.Equal(1, view.GetProperty("sections").GetArrayLength());
+        Assert.True(Directory.Exists(_t["b"]));
+    }
+
+    [Fact]
+    public async Task Desktop_settings_are_shown_and_never_changed()
+    {
+        string settings = JsonSerializer.Serialize(new
+        {
+            Theme = "Dark",
+            Pinned = new[] { _t["a"] },
+            Sections = new[] { new { Name = "Práce", Folders = new[] { _t["b"] } } },
+            Connections = new[] { new { Name = "NAS", Kind = "Sftp", Address = "nas.invalid", Port = 22, User = "jan", ProtectedSecret = "tajne-zasifrovane", HostFingerprint = "otisk" } }
+        });
+        _t.Write("data/settings.json", settings);
+
+        await Post("sidebar/pin", new { path = _t["a/složka"], section = "Práce", pinned = true });
+        await Post("sidebar/section", new { name = "NAS" }, HttpStatusCode.BadRequest);
+        await Post("server/remove", new { name = "NAS" }, HttpStatusCode.BadRequest);
+        await Post("server", new { original = "NAS", name = "Jiný", kind = "Sftp", address = "x", port = 22 }, HttpStatusCode.BadRequest);
+        string view = await Client().GetStringAsync("/api/sidebar");
+        JsonElement json = JsonDocument.Parse(view).RootElement;
+
+        Assert.False(json.GetProperty("pinned")[0].GetProperty("own").GetBoolean());
+        Assert.Equal([false, true], json.GetProperty("sections")[0].GetProperty("folders").EnumerateArray().Select(f => f.GetProperty("own").GetBoolean()));
+        Assert.True(json.GetProperty("servers")[0].GetProperty("remembered").GetBoolean());
+        Assert.DoesNotContain("tajne", view);
+        Assert.DoesNotContain("otisk", view);
+        Assert.Equal(settings, File.ReadAllText(_t["data/settings.json"]));
+    }
+
+    [Theory]
+    [InlineData("Sftp", "", 22)]
+    [InlineData("Sftp", "nas", 0)]
+    [InlineData("S3", "file:///c:/", 0)]
+    [InlineData("Smb", @"\\nas", 0)]
+    [InlineData("Smb", @"\\?\C:\Windows", 0)]
+    [InlineData("Smb", @"C:\Windows", 0)]
+    public async Task Wrong_server_is_refused(string kind, string address, int port)
+    {
+        await Post("server", new { name = "Server", kind, address, port }, HttpStatusCode.BadRequest);
+        Assert.False(File.Exists(_t["data/web.json"]));
+    }
+
+    /// <summary>Celá cesta přes S3: dotaz na klíč, výpis, kopírování oběma směry, náhled, stažení a přejmenování připojení.</summary>
+    [Fact]
+    public async Task Server_works_like_a_folder()
+    {
+        using FakeS3 s3 = new();
+        s3.Files["dokumenty/slozka/a.txt"] = "ahoj"u8.ToArray();
+        await Post("server", new { name = "Sklad", kind = "S3", address = s3.Address, user = "test", region = "us-east-1" });
+
+        HttpResponseMessage closed = await Client().GetAsync("/api/list?path=" + Uri.EscapeDataString("Sklad|/"));
+        Assert.Equal(HttpStatusCode.BadRequest, closed.StatusCode);
+        Assert.Equal("Sklad", (await closed.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("server").GetString());
+        Assert.True((await Post("server/connect", new { name = "Sklad" })).GetProperty("password").GetBoolean());
+        Assert.Equal("Sklad|/", (await Post("server/connect", new { name = "Sklad", secret = "test" })).GetProperty("path").GetString());
+
+        Assert.Equal(["dokumenty"], Names(await List("Sklad|/")));
+        JsonElement folder = await List("Sklad|/dokumenty/slozka");
+        Assert.Equal(["a.txt"], Names(folder));
+        Assert.Equal("Sklad|/dokumenty", folder.GetProperty("parent").GetString());
+        Assert.False(folder.GetProperty("recycle").GetBoolean());
+
+        await Run("copy", new { paths = new[] { "Sklad|/dokumenty/slozka/a.txt" }, target = _t["b"], move = false });
+        Assert.Equal("ahoj", File.ReadAllText(_t["b/a.txt"]));
+        await Run("copy", new { paths = new[] { _t["a/x.txt"] }, target = "Sklad|/dokumenty/slozka", move = false });
+        Assert.Equal("x", System.Text.Encoding.UTF8.GetString(s3.Files["dokumenty/slozka/x.txt"]));
+        Assert.Equal("x", await (await Download("Sklad|/dokumenty/slozka/x.txt")).Content.ReadAsStringAsync());
+        Assert.Contains("ahoj", await Client().GetStringAsync("/api/preview?path=" + Uri.EscapeDataString("Sklad|/dokumenty/slozka/a.txt")));
+
+        await Post("sidebar/pin", new { path = "Sklad|/dokumenty", pinned = true });
+        JsonElement view = await Post("server", new { original = "Sklad", name = "Archiv", kind = "S3", address = s3.Address, user = "test" });
+        Assert.Equal("Archiv|/dokumenty", view.GetProperty("pinned")[0].GetProperty("path").GetString());
+        Assert.Contains("tu není", await (await Client().GetAsync("/api/list?path=" + Uri.EscapeDataString("Sklad|/"))).Content.ReadAsStringAsync());
+        Assert.DoesNotContain("secret\": \"test", File.ReadAllText(_t["data/web.json"]));
+    }
+
+    [Fact]
+    public async Task Remembered_password_is_encrypted_and_survives_an_edit()
+    {
+        if (!Twinfile.Core.Storage.Secrets.CanStore)
+        {
+            return;
+        }
+        using FakeS3 s3 = new();
+        await Post("server", new { name = "Sklad", kind = "S3", address = s3.Address, user = "test", secret = "zkusebni-heslo", remember = true });
+        JsonElement view = await Post("server", new { original = "Sklad", name = "Sklad", kind = "S3", address = s3.Address, user = "test", secret = "", remember = true });
+
+        Assert.True(view.GetProperty("servers")[0].GetProperty("remembered").GetBoolean());
+        Assert.DoesNotContain("zkusebni-heslo", File.ReadAllText(_t["data/web.json"]));
+        Assert.Equal("Sklad|/", (await Post("server/connect", new { name = "Sklad" })).GetProperty("path").GetString());
+    }
+
+    private async Task<JsonElement> Post(string path, object body, HttpStatusCode expected = HttpStatusCode.OK)
+    {
+        HttpResponseMessage response = await Client().PostAsJsonAsync("/api/" + path, body);
+        string text = await response.Content.ReadAsStringAsync();
+        Assert.True(response.StatusCode == expected, $"{path}: {response.StatusCode} {text}");
+        return JsonDocument.Parse(text).RootElement;
+    }
+
+    private async Task Upload(string folder, string name, string mode, string content, HttpStatusCode expected = HttpStatusCode.NoContent)
+    {
+        HttpResponseMessage response = await Client().PostAsync($"/api/upload?path={Uri.EscapeDataString(_t[folder])}&name={Uri.EscapeDataString(name)}&mode={mode}&time={TestFolder.Time:yyyy-MM-ddTHH:mm:ss}Z", new StringContent(content));
+        Assert.True(response.StatusCode == expected, response.StatusCode + await response.Content.ReadAsStringAsync());
+    }
+
+    private async Task<(int Id, JsonElement[] Items)> Compare(string? right = null, bool hidden = false)
+    {
+        // S archivem se porovnává prázdnější složka, aby v něm něco bylo navíc.
+        int id = await Start("compare", new { left = right == null ? _t["a"] : _t["b"], right = right ?? _t["b"], recursive = true, byContent = false, ignoreTime = false, hidden });
+        for (int i = 0; i < 50; i++)
+        {
+            JsonElement result = await Client().GetFromJsonAsync<JsonElement>("/api/compare/" + id);
+            if (!result.GetProperty("running").GetBoolean())
+            {
+                return (id, [.. result.GetProperty("items").EnumerateArray()]);
+            }
+        }
+        throw new TimeoutException();
+    }
+
+    private HttpClient Client(bool header = true)
+    {
+        HttpClient client = new(_host.Server.CreateHandler(c => c.Connection.RemoteIpAddress = IPAddress.Loopback)) { BaseAddress = new Uri("http://localhost:5188") };
+        client.DefaultRequestHeaders.Add("Cookie", "Twinfile-5188=" + Key);
+        if (header)
+        {
+            client.DefaultRequestHeaders.Add("X-Twinfile", "1");
+        }
+        return client;
+    }
+
+    private async Task<HttpResponseMessage> Download(string path)
+    {
+        HttpClient client = Client();
+        JsonElement ticket = await (await client.PostAsJsonAsync("/api/download", new { paths = new[] { path } })).EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>();
+        return (await client.GetAsync("/api/download/" + ticket.GetProperty("id").GetString())).EnsureSuccessStatusCode();
+    }
+
+    private Task<JsonElement> List(string path) => Client().GetFromJsonAsync<JsonElement>("/api/list?path=" + Uri.EscapeDataString(path));
+
+    private static string[] Names(JsonElement list) => [.. list.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("name").GetString()!).Order(StringComparer.Ordinal)];
+
+    private string[] Sorted(string folder) => [.. Directory.EnumerateFileSystemEntries(_t[folder], "*", SearchOption.AllDirectories)
+        .Select(p => Path.GetRelativePath(_t[folder], p).Replace('\\', '/') + (Directory.Exists(p) ? "/" : "")).Order(StringComparer.Ordinal)];
+
+    private async Task<int> Start(string action, object body)
+    {
+        HttpResponseMessage response = await Client().PostAsJsonAsync("/api/" + action, body);
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+        return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt32();
+    }
+
+    private async Task Run(string action, object body)
+    {
+        JsonElement job = await Wait(await Start(action, body), s => s is "done" or "failed");
+        Assert.True(job.GetProperty("state").GetString() == "done", job.ToString());
+    }
+
+    private async Task<JsonElement> Wait(int id, Func<string, bool> until)
+    {
+        for (int i = 0; i < 200; i++)
+        {
+            JsonElement job = (await Client().GetFromJsonAsync<JsonElement>("/api/jobs")).EnumerateArray().Single(j => j.GetProperty("id").GetInt32() == id);
+            if (until(job.GetProperty("state").GetString()!))
+            {
+                return job;
+            }
+            await Task.Delay(25);
+        }
+        throw new TimeoutException();
+    }
+}

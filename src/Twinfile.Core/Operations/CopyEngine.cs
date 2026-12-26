@@ -512,7 +512,7 @@ public sealed class CopyEngine(Func<FileEntry, FileEntry, CancellationToken, Tas
 		return false;
 	}
 
-	private static async Task<string> FreeNameAsync(IFileSystem fs, string path, CancellationToken ct)
+	public static async Task<string> FreeNameAsync(IFileSystem fs, string path, CancellationToken ct)
 	{
 		string parent = fs.GetParent(path);
 		string text = path;
@@ -540,7 +540,7 @@ public sealed class CopyEngine(Func<FileEntry, FileEntry, CancellationToken, Tas
 		return candidate;
 	}
 
-	internal static bool IsExpected(Exception e, CancellationToken ct)
+	public static bool IsExpected(Exception e, CancellationToken ct)
 	{
 		if (!(e is OperationCanceledException))
 		{

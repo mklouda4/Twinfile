@@ -27,12 +27,19 @@ public static class GitClient
 	{
 		try
 		{
-			Result root = await StartAsync(directory, null, ct, "rev-parse", "--show-toplevel");
+			Result root = await StartAsync(directory, null, ct, "rev-parse", "--show-toplevel", "--show-cdup");
 			if (root.ExitCode != 0)
 			{
 				return null;
 			}
-			string path = root.Text.TrimEnd('\r', '\n');
+			string[] lines = root.Text.Split('\n');
+			string path = lines[0].TrimEnd('\r');
+			// Git vrací skutečné umístění. Na připojeném disku nebo za odkazem by pak cesty neodpovídaly otevřené složce.
+			string opened = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.Combine(directory, lines[1].TrimEnd('\r'))));
+			if (Path.Exists(Path.Combine(opened, ".git")))
+			{
+				path = opened;
+			}
 			Result status = await StartAsync(path, null, ct, "status", "--porcelain=v2", "--branch", "-z");
 			return status.ExitCode == 0 ? GitSnapshot.Parse(path, status.Text) : null;
 		}

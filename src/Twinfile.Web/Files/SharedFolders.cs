@@ -14,10 +14,10 @@ public sealed class SharedFolders
 {
     private readonly Dictionary<string, SharedFolder> _byName;
 
-    public SharedFolders(IConfiguration configuration)
+    public SharedFolders(IConfiguration configuration, bool allowEmpty = false)
     {
         FolderOptions[] options = configuration.GetSection("Folders").Get<FolderOptions[]>() ?? [];
-        if (options.Length == 0)
+        if (options.Length == 0 && !allowEmpty)
         {
             throw new InvalidOperationException("V nastavení chybí Folders, tedy seznam složek, které má web zpřístupnit.");
         }

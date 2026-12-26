@@ -1,5 +1,7 @@
 using System.Net;
 using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Encodings.Web;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -29,11 +31,15 @@ public static class WebAuth
     /// Bez nastaveného přihlášení se aplikace nespustí. Výjimka je jen pro vývoj: Development + LocalOnly=true
     /// pustí dovnitř bez přihlášení, ale výhradně z téhož počítače.
     /// </summary>
+    public static bool IsLocalOnly(this WebApplicationBuilder builder) =>
+        builder.Environment.IsDevelopment() && builder.Configuration.GetValue<bool>("LocalOnly");
+
     public static void AddWebAuth(this WebApplicationBuilder builder)
     {
         AuthlyOptions authly = builder.Configuration.GetSection("Authly").Get<AuthlyOptions>() ?? new AuthlyOptions();
-        if (builder.Environment.IsDevelopment() && builder.Configuration.GetValue<bool>("LocalOnly"))
+        if (builder.IsLocalOnly())
         {
+            builder.Services.AddSingleton(new LocalKey(builder.Configuration["LocalKey"]));
             builder.Services.AddAuthentication(LocalOnlyHandler.Scheme)
                 .AddScheme<AuthenticationSchemeOptions, LocalOnlyHandler>(LocalOnlyHandler.Scheme, null);
         }
@@ -98,22 +104,58 @@ public static class WebAuth
     }
 }
 
-/// <summary>Vývoj bez přihlášení, jen z téhož počítače.</summary>
-internal sealed class LocalOnlyHandler(IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder, IConfiguration configuration)
+/// <summary>
+/// Klíč platný do ukončení webu. Na localhost se dostane každý, kdo je na počítači přihlášený, i přes vzdálenou
+/// plochu; klíč ale zná jen ten, kdo web spustil.
+/// </summary>
+public sealed class LocalKey(string? value)
+{
+    public string Value { get; } = value is { Length: >= 32 } ? value : Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+
+    // Cookie se mezi porty téhož jména sdílejí, proto je port ve jméně.
+    private static string CookieName(HttpContext context) => "Twinfile-" + context.Request.Host.Port;
+
+    public bool IsValid(string? key) => key != null && CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(key), Encoding.UTF8.GetBytes(Value));
+
+    public bool IsSignedIn(HttpContext context) => IsValid(context.Request.Cookies[CookieName(context)]);
+
+    /// <summary>První otevření s klíčem v adrese ho uloží do cookie.</summary>
+    public IResult Open(HttpContext context, string? key)
+    {
+        if (!LocalOnlyHandler.IsThisComputer(context) || !IsValid(key))
+        {
+            return Results.Text(LocalOnlyHandler.Help, "text/plain; charset=utf-8", statusCode: StatusCodes.Status401Unauthorized);
+        }
+        context.Response.Cookies.Append(CookieName(context), Value, new CookieOptions { HttpOnly = true, SameSite = SameSiteMode.Strict, IsEssential = true });
+        return Results.LocalRedirect("/explorer");
+    }
+}
+
+/// <summary>Místní režim bez přihlášení, jen z téhož počítače a s klíčem.</summary>
+internal sealed class LocalOnlyHandler(IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder, IConfiguration configuration, LocalKey key)
     : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
 {
     public new const string Scheme = "LocalOnly";
 
+    public const string Help = "Otevři adresu s klíčem, kterou vypsal web.ps1.";
+
+    // Cizí stránka v prohlížeči může své jméno přesměrovat na 127.0.0.1; adresa pak sedí, jméno serveru ale ne.
+    public static bool IsThisComputer(HttpContext context) =>
+        context.Connection.RemoteIpAddress is { } address && IPAddress.IsLoopback(address)
+        && context.Request.Host.Host is ("localhost" or "127.0.0.1" or "[::1]");
+
+    protected override async Task HandleChallengeAsync(AuthenticationProperties properties)
+    {
+        Response.StatusCode = StatusCodes.Status401Unauthorized;
+        Response.ContentType = "text/plain; charset=utf-8";
+        await Response.WriteAsync(Help);
+    }
+
     protected override Task<AuthenticateResult> HandleAuthenticateAsync()
     {
-        if (Context.Connection.RemoteIpAddress is not { } address || !IPAddress.IsLoopback(address))
+        if (!IsThisComputer(Context) || !key.IsSignedIn(Context))
         {
-            return Task.FromResult(AuthenticateResult.Fail("Bez přihlášení jen z téhož počítače."));
-        }
-        // Cizí stránka v prohlížeči může své jméno přesměrovat na 127.0.0.1; adresa pak sedí, jméno serveru ale ne.
-        if (Request.Host.Host is not ("localhost" or "127.0.0.1" or "[::1]"))
-        {
-            return Task.FromResult(AuthenticateResult.Fail("Bez přihlášení jen přes localhost."));
+            return Task.FromResult(AuthenticateResult.Fail("Bez přihlášení jen z téhož počítače a s klíčem."));
         }
         ClaimsIdentity identity = new([new Claim("name", "Vývoj"), new Claim("role", configuration["Authly:Role"] ?? "admin")], Scheme, "name", "role");
         return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identity), Scheme)));

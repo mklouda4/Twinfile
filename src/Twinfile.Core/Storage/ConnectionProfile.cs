@@ -1,4 +1,4 @@
-namespace Twinfile.App.Services;
+namespace Twinfile.Core.Storage;
 
 public sealed class ConnectionProfile
 {

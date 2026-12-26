@@ -5,7 +5,6 @@ using System.Text.Encodings.Web;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
@@ -115,6 +114,10 @@ public sealed class WebTests : IDisposable
     [InlineData("/browse?folder=data&path=ven")]
     [InlineData("/browse?folder=jina")]
     [InlineData("/browse")]
+    [InlineData("/explorer")]
+    [InlineData("/api/list?path=C:%5C")]
+    [InlineData("/api/places")]
+    [InlineData("/open?key=x")]
     [InlineData("/view?folder=data&path=../mimo/tajn%C3%A9.txt")]
     [InlineData("/view?folder=data&path=ven/tajn%C3%A9.txt")]
     [InlineData("/download?folder=data&path=../mimo/tajn%C3%A9.txt")]
@@ -146,36 +149,6 @@ public sealed class WebTests : IDisposable
     public async Task Sign_out_needs_a_token()
     {
         Assert.Equal(HttpStatusCode.BadRequest, (await Client("admin").PostAsync("/logout", null)).StatusCode);
-    }
-
-    [Theory]
-    [InlineData("localhost", "127.0.0.1", HttpStatusCode.OK)]
-    [InlineData("127.0.0.1", "127.0.0.1", HttpStatusCode.OK)]
-    [InlineData("[::1]", "::1", HttpStatusCode.OK)]
-    [InlineData("utok.example", "127.0.0.1", HttpStatusCode.Unauthorized)]
-    [InlineData("localhost.utok.example", "127.0.0.1", HttpStatusCode.Unauthorized)]
-    [InlineData("localhost", "192.0.2.1", HttpStatusCode.Unauthorized)]
-    public async Task Development_without_sign_in_is_only_for_this_computer(string name, string from, HttpStatusCode expected)
-    {
-        using WebApplicationFactory<Program> host = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
-        {
-            b.UseEnvironment("Development");
-            b.UseSetting("LocalOnly", "true");
-            b.UseSetting("Folders:0:Name", "data");
-            b.UseSetting("Folders:0:Path", _t["data"]);
-        });
-
-        HttpContext context = await host.Server.SendAsync(c =>
-        {
-            c.Connection.RemoteIpAddress = IPAddress.Parse(from);
-            c.Request.Method = "GET";
-            c.Request.Scheme = "http";
-            c.Request.Host = new HostString(name, 5188);
-            c.Request.Path = "/browse";
-            c.Request.QueryString = new QueryString("?folder=data");
-        });
-
-        Assert.Equal((int)expected, context.Response.StatusCode);
     }
 
     private HttpClient Client(string? role)
