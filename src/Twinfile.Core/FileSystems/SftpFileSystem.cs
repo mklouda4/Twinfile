@@ -12,7 +12,7 @@ namespace Twinfile.Core.FileSystems;
 
 public sealed class SftpFileSystem : IFileSystem, IAsyncDisposable
 {
-	private readonly SftpClient _client;
+	private readonly ISftpClient _client;
 
 	private readonly SftpOptions _options;
 
@@ -32,7 +32,7 @@ public sealed class SftpFileSystem : IFileSystem, IAsyncDisposable
 
 	private readonly SemaphoreSlim _resolveGate = new SemaphoreSlim(1, 1);
 
-	private SftpFileSystem(SftpClient client, SftpOptions options, string displayName)
+	internal SftpFileSystem(ISftpClient client, SftpOptions options, string displayName)
 	{
 		_client = client;
 		_options = options;
@@ -93,15 +93,37 @@ public sealed class SftpFileSystem : IFileSystem, IAsyncDisposable
 		{
 			try
 			{
-				SftpFileAttributes sftpFileAttributes = await _client.GetAttributesAsync(path, ct);
-				isDirectory = sftpFileAttributes.IsDirectory;
-				size = sftpFileAttributes.Size;
+				ISftpFile target = await _client.GetAsync(path, ct);
+				isDirectory = target.IsDirectory;
+				size = target.Length;
 			}
 			catch (SshException)
 			{
 			}
 		}
-		return new FileEntry(f.Name, path, isDirectory, isDirectory ? 0 : size, f.LastWriteTimeUtc, f.Name.StartsWith('.'), f.IsSymbolicLink);
+		string name = UnixPath.GetName(path);
+		return new FileEntry(name, path, isDirectory, isDirectory ? 0 : size, f.LastWriteTimeUtc, name.StartsWith('.'), f.IsSymbolicLink);
+	}
+
+	/// <summary>
+	/// Položka z výpisu nadřazené složky. SSH.NET v zadané cestě rozbalí odkazy, takže by smazal nebo přejmenoval cíl
+	/// odkazu; jen položka z výpisu pracuje s odkazem samotným.
+	/// </summary>
+	private async Task<ISftpFile?> FindListedAsync(string path, CancellationToken ct)
+	{
+		if (UnixPath.GetParent(path) is not { Length: > 0 } parent)
+		{
+			return null;
+		}
+		string name = UnixPath.GetName(path);
+		await foreach (ISftpFile item in _client.ListDirectoryAsync(parent, ct))
+		{
+			if (item.Name == name)
+			{
+				return item;
+			}
+		}
+		return null;
 	}
 
 	public async Task<FileEntry?> FindAsync(string path, CancellationToken ct = default(CancellationToken))
@@ -109,9 +131,21 @@ public sealed class SftpFileSystem : IFileSystem, IAsyncDisposable
 		await EnsureConnectedAsync(ct);
 		try
 		{
-			SftpFileAttributes sftpFileAttributes = await _client.GetAttributesAsync(path, ct);
-			string name = UnixPath.GetName(path);
-			return new FileEntry(name, path, sftpFileAttributes.IsDirectory, sftpFileAttributes.IsDirectory ? 0 : sftpFileAttributes.Size, sftpFileAttributes.LastWriteTimeUtc, name.StartsWith('.'));
+			ISftpFile file = await _client.GetAsync(path, ct);
+			if (file.FullName == path)
+			{
+				return await ToEntryAsync(file, path, ct);
+			}
+			// Odkazem je některá nadřazená složka, nebo položka sama. To pozná jen výpis složky.
+			try
+			{
+				return await ToEntryAsync(await FindListedAsync(path, ct) ?? file, path, ct);
+			}
+			catch (SftpPermissionDeniedException)
+			{
+				// Bez výpisu to nejde zjistit; jako odkaz se aspoň nikdy nesmaže obsah cíle.
+				return await ToEntryAsync(file, path, ct) with { IsLink = true };
+			}
 		}
 		catch (SftpPathNotFoundException)
 		{
@@ -191,7 +225,13 @@ public sealed class SftpFileSystem : IFileSystem, IAsyncDisposable
 	public async Task DeleteAsync(FileEntry entry, CancellationToken ct = default(CancellationToken))
 	{
 		await EnsureConnectedAsync(ct);
-		if (!entry.IsDirectory || entry.IsLink)
+		if (entry.IsLink)
+		{
+			ISftpFile link = await FindListedAsync(entry.Path, ct) ?? throw new FileNotFoundException(L.F($"{entry.Path} už neexistuje."));
+			await link.DeleteAsync(ct);
+			return;
+		}
+		if (!entry.IsDirectory)
 		{
 			await _client.DeleteFileAsync(entry.Path, ct);
 			return;
@@ -209,6 +249,12 @@ public sealed class SftpFileSystem : IFileSystem, IAsyncDisposable
 		if ((object)(await FindAsync(newPath, ct)) != null)
 		{
 			throw new IOException(L.F($"{newPath} už existuje."));
+		}
+		if (entry.IsLink)
+		{
+			ISftpFile link = await FindListedAsync(entry.Path, ct) ?? throw new FileNotFoundException(L.F($"{entry.Path} už neexistuje."));
+			await Task.Run(() => link.MoveTo(newPath), ct);
+			return;
 		}
 		await _client.RenameFileAsync(entry.Path, newPath, ct);
 	}

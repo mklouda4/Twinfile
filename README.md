@@ -123,7 +123,7 @@ Nastavení a štítky se ukládají do `%APPDATA%\Twinfile`, nebo do složky z p
 
 ## Plánováno
 
-- [Webové rozhraní](docs/web.md): zápis na serveru
+- [Nasazení webu na server](docs/web.md) (Docker) a zápis v tomto režimu; na vlastním počítači už web nahrává i zapisuje
 
 ## Stav
 

@@ -15,4 +15,8 @@
     <PackageReference Include="SSH.NET" Version="2026.0.1" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="Twinfile.Core.Tests" />
+  </ItemGroup>
+
 </Project>

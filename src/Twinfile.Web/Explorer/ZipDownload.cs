@@ -25,6 +25,8 @@ public static class ZipDownload
             Stream source;
             try
             {
+                // Jméno ze serveru může obsahovat třeba „..\“ a při rozbalení na Windows by soubor skončil jinde.
+                CopyEngine.CheckName(LocalFileSystem.Instance, item.Entry.Name);
                 if (item.Entry.IsDirectory)
                 {
                     // Odkaz na složku může vést zpátky nahoru a balení by neskončilo.

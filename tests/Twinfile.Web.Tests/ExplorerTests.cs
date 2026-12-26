@@ -529,6 +529,23 @@ public sealed class ExplorerTests : IDisposable
         Assert.Equal("Sklad|/", (await Post("server/connect", new { name = "Sklad" })).GetProperty("path").GetString());
     }
 
+    /// <summary>Na serveru může být v jménu zpětné lomítko; při rozbalení na Windows by soubor skončil mimo cílovou složku.</summary>
+    [Fact]
+    public async Task Zip_leaves_out_names_that_could_escape_the_folder()
+    {
+        using FakeS3 s3 = new();
+        s3.Files["dokumenty/slozka/a.txt"] = "ahoj"u8.ToArray();
+        s3.Files[@"dokumenty/slozka/..\..\zle.txt"] = "x"u8.ToArray();
+        await Post("server", new { name = "Sklad", kind = "S3", address = s3.Address, user = "test" });
+        await Post("server/connect", new { name = "Sklad", secret = "test" });
+
+        using ZipArchive zip = new(await (await Download("Sklad|/dokumenty/slozka")).Content.ReadAsStreamAsync());
+
+        Assert.Equal(["_nestaženo.txt", "slozka/a.txt"], zip.Entries.Select(e => e.FullName).Order(StringComparer.Ordinal));
+        using StreamReader report = new(zip.GetEntry("_nestaženo.txt")!.Open());
+        Assert.Contains("zle.txt", report.ReadToEnd());
+    }
+
     private async Task<JsonElement> Post(string path, object body, HttpStatusCode expected = HttpStatusCode.OK)
     {
         HttpResponseMessage response = await Client().PostAsJsonAsync("/api/" + path, body);
