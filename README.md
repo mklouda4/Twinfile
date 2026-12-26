@@ -92,6 +92,11 @@ Nastavení a štítky se ukládají do `%APPDATA%\Twinfile`. Hesla k serverům j
 
 České texty jsou přímo v kódu (`L.T("…")`, v XAML `{s:T '…'}`), anglický překlad je v `src/Twinfile.Core/Languages/en.json`.
 
+## Plánováno
+
+- [Webové rozhraní](docs/web.md) pro přístup k souborům na serveru nebo NASu
+- Přetažení souborů ze SFTP, S3 a archivů do Průzkumníka
+
 ## Stav
 
 Verze 0.7.0. Zdrojový kód byl 26. 12. 2026 obnoven dekompilací z publishe, protože původní repozitář se ztratil. Proto v něm chybí komentáře a testy, některé lokální proměnné mají generické názvy a build hlásí varování na nullable typy.
