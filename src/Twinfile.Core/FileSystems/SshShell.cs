@@ -19,6 +19,9 @@ public sealed class SshShell : IDisposable
 
 	private int _disposed;
 
+	/// <summary>Zpráva od Twinfile vypsaná před výstupem serveru.</summary>
+	private byte[] _greeting = Array.Empty<byte>();
+
 	/// <summary>Výstup ze serveru. Konec proudu znamená konec shellu.</summary>
 	public Stream Output { get; }
 
@@ -47,7 +50,8 @@ public sealed class SshShell : IDisposable
 	internal static async Task<SshShell> OpenAsync(SftpOptions options, string? directory, CancellationToken ct)
 	{
 		// SSH neumí začít v zadané složce, příkaz se proto pošle, jako by ho uživatel napsal.
-		string? start = directory == null ? null : Shell.ChangeDirectoryCommand(ShellKind.Bash, directory) + "\r";
+		bool safe = directory == null || Shell.IsSafeOnServer(directory);
+		string? start = directory == null || !safe ? null : Shell.ChangeDirectoryCommand(ShellKind.Bash, directory) + "\r";
 		SshClient client = await SshConnection.ConnectAsync(options, info => new SshClient(info), ct);
 		try
 		{
@@ -55,6 +59,10 @@ public sealed class SshShell : IDisposable
 			{
 				ShellStream stream = client.CreateShellStream("xterm-256color", 80, 24, 0, 0, 65536);
 				SshShell shell = new SshShell(client, stream);
+				if (!safe)
+				{
+					shell._greeting = Encoding.UTF8.GetBytes("\u001b[33m" + L.T("Složka má v názvu zvláštní znaky, terminál proto začíná v domovské složce.") + "\u001b[0m\r\n");
+				}
 				if (start != null)
 				{
 					shell.Input.Write(Encoding.UTF8.GetBytes(start));
@@ -133,6 +141,13 @@ public sealed class SshShell : IDisposable
 
 		public override int Read(byte[] buffer, int offset, int count)
 		{
+			if (shell._greeting.Length > 0)
+			{
+				int length = Math.Min(count, shell._greeting.Length);
+				shell._greeting.AsSpan(0, length).CopyTo(buffer.AsSpan(offset));
+				shell._greeting = shell._greeting[length..];
+				return length;
+			}
 			if (_farewell == null)
 			{
 				int read = 0;

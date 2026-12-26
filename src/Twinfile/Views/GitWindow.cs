@@ -10,6 +10,7 @@ using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Twinfile.App.Controls;
 using Twinfile.App.Services;
 using Twinfile.Core.FileSystems;
 using Twinfile.Core.Git;
@@ -20,7 +21,7 @@ namespace Twinfile.App.Views;
 /// <summary>Změny v repozitáři s commitem a historie větve.</summary>
 public sealed class GitWindow : Window
 {
-	private const int HistoryLength = 200;
+	private const int HistoryLength = 1000;
 
 	private sealed class Row(GitChange change)
 	{
@@ -36,7 +37,7 @@ public sealed class GitWindow : Window
 
 	private readonly ListBox _changes = new ListBox();
 
-	private readonly ListBox _history = new ListBox();
+	private readonly GitHistoryList _history = new GitHistoryList();
 
 	private readonly CheckBox _all = new CheckBox();
 
@@ -60,7 +61,7 @@ public sealed class GitWindow : Window
 		_state = state;
 		_root = root;
 		Title = "Git – " + Path.GetFileName(root);
-		Width = 720.0;
+		Width = 900.0;
 		Height = 620.0;
 		MinWidth = 420.0;
 		MinHeight = 380.0;
@@ -71,11 +72,10 @@ public sealed class GitWindow : Window
 		AutomationProperties.SetName(_changes, L.T("Změny"));
 		AutomationProperties.SetName(_history, L.T("Historie"));
 		_changes.ItemTemplate = new FuncDataTemplate<Row>((row, _) => row == null ? null : ChangeRow(row));
-		_history.ItemTemplate = new FuncDataTemplate<GitCommit>((commit, _) => commit == null ? null : CommitRow(commit));
 
 		TabControl tabs = new TabControl { Margin = new Thickness(12.0) };
 		tabs.Items.Add(new TabItem { FontSize = 15.0, MinHeight = 34.0, Header = L.T("Změny"), Content = ChangesPage() });
-		tabs.Items.Add(new TabItem { FontSize = 15.0, MinHeight = 34.0, Header = L.T("Historie"), Content = _history });
+		tabs.Items.Add(new TabItem { FontSize = 15.0, MinHeight = 34.0, Header = L.T("Historie"), Content = _history.WithScrollBar() });
 		Content = tabs;
 
 		_all.Click += (_, _) =>
@@ -161,14 +161,6 @@ public sealed class GitWindow : Window
 		return new DockPanel { Background = Brushes.Transparent, Children = { box, state, path } };
 	}
 
-	private static Control CommitRow(GitCommit commit)
-	{
-		TextBlock details = new TextBlock { Classes = { "muted" }, Text = $"{commit.Id} · {commit.Author} · {Format.Date(commit.TimeUtc)}" };
-		TextBlock subject = new TextBlock { Text = commit.Subject, TextTrimming = TextTrimming.CharacterEllipsis };
-		ToolTip.SetTip(subject, commit.Subject);
-		return new StackPanel { Children = { subject, details } };
-	}
-
 	private static string StateName(GitState state)
 	{
 		return state switch
@@ -188,7 +180,7 @@ public sealed class GitWindow : Window
 		_rows = status.Changes.Select(c => new Row(c)).ToList();
 		_changes.ItemsSource = _rows.ToList();
 		UpdateButtons();
-		_history.ItemsSource = await Task.Run(() => GitClient.LogAsync(_root, HistoryLength));
+		_history.Rows = await Task.Run(async () => GitGraph.Layout(await GitClient.LogAsync(_root, HistoryLength)));
 	}
 
 	private void UpdateButtons()

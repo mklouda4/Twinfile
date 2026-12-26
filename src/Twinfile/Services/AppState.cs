@@ -18,7 +18,8 @@ public sealed class AppState
 
 	private readonly Dictionary<ConnectionProfile, IFileSystem> _connected = new Dictionary<ConnectionProfile, IFileSystem>();
 
-	private readonly string _temp = Path.Combine(Path.GetTempPath(), "Twinfile-" + Environment.ProcessId);
+	/// <summary>Náhodné jméno a přístup jen pro vlastníka, aby soubory ze serveru nemohl podvrhnout jiný uživatel.</summary>
+	private readonly Lazy<string> _temp = new Lazy<string>(() => Directory.CreateTempSubdirectory("Twinfile-").FullName);
 
 	public Settings Settings { get; }
 
@@ -109,7 +110,7 @@ public sealed class AppState
 		{
 			return entry.Path;
 		}
-		string text = Path.Combine(_temp, Guid.NewGuid().ToString("N").Substring(0, 8));
+		string text = Path.Combine(_temp.Value, Guid.NewGuid().ToString("N").Substring(0, 8));
 		Directory.CreateDirectory(text);
 		CopyEngine.CheckName(LocalFileSystem.Instance, entry.Name);
 		string path = Path.Combine(text, entry.Name);
@@ -125,7 +126,7 @@ public sealed class AppState
 	/// <summary>Dočasný soubor se zadaným jménem; smaže se při ukončení.</summary>
 	public async Task<string> WriteTempAsync(string name, byte[] content)
 	{
-		string folder = Path.Combine(_temp, Guid.NewGuid().ToString("N").Substring(0, 8));
+		string folder = Path.Combine(_temp.Value, Guid.NewGuid().ToString("N").Substring(0, 8));
 		Directory.CreateDirectory(folder);
 		string path = Path.Combine(folder, name);
 		await File.WriteAllBytesAsync(path, content);
@@ -136,9 +137,9 @@ public sealed class AppState
 	{
 		try
 		{
-			if (Directory.Exists(_temp))
+			if (_temp.IsValueCreated && Directory.Exists(_temp.Value))
 			{
-				Directory.Delete(_temp, recursive: true);
+				Directory.Delete(_temp.Value, recursive: true);
 			}
 		}
 		catch (Exception ex) when ((ex is IOException || ex is UnauthorizedAccessException) ? true : false)

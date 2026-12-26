@@ -14,7 +14,8 @@ namespace Twinfile.Core.Git;
 /// <param name="Remote">Větev je zatím jen na serveru; jméno pak začíná jménem serveru (origin/…).</param>
 public sealed record GitBranch(string Name, bool Remote, bool Current);
 
-public sealed record GitCommit(string Id, string Author, DateTime TimeUtc, string Subject);
+/// <param name="Refs">Větve a značky, které na commit ukazují; první je ta aktuální.</param>
+public sealed record GitCommit(string Id, string ShortId, IReadOnlyList<string> Parents, IReadOnlyList<string> Refs, string Author, DateTime TimeUtc, string Subject);
 
 /// <summary>Volá nainstalovaný git, takže platí uživatelovo nastavení, přihlášení i hooky.</summary>
 public static class GitClient
@@ -134,24 +135,48 @@ public static class GitClient
 		await CheckAsync(root, Paths(paths), ct, "--literal-pathspecs", "commit", "-m", message, "--only", "--pathspec-from-file=-", "--pathspec-file-nul");
 	}
 
-	/// <summary>Obsah souboru v posledním commitu, nebo null, když v něm není.</summary>
+	/// <summary>
+	/// Uložený obsah souboru v posledním commitu, nebo null, když v něm není. Bez filtrů, protože ty si repozitář
+	/// nastavuje sám a spouštějí programy; soubor z LFS se proto ukáže jen jako odkaz.
+	/// </summary>
 	public static async Task<byte[]?> CommittedAsync(string root, string path, CancellationToken ct = default)
 	{
-		Result result = await StartAsync(root, null, ct, "cat-file", "--filters", "HEAD:" + path);
+		Result result = await StartAsync(root, null, ct, "cat-file", "blob", "HEAD:" + path);
 		return result.ExitCode == 0 ? result.Output : null;
 	}
 
+	/// <summary>
+	/// Poslední commity všech větví, potomci vždy před rodiči. Podpisy se neověřují: nastavení cizího repozitáře
+	/// by při tom mohlo spustit libovolný program.
+	/// </summary>
 	public static async Task<IReadOnlyList<GitCommit>> LogAsync(string root, int count, CancellationToken ct = default)
 	{
-		Result result = await StartAsync(root, null, ct, "log", "-z", "-n", count.ToString(), "--format=%h%x1f%an%x1f%ct%x1f%s");
+		Result result = await StartAsync(root, null, ct, "log", "-z", "-n", count.ToString(), "--topo-order", "--decorate=full", "--no-show-signature",
+			"--format=%H%x1f%h%x1f%P%x1f%D%x1f%an%x1f%ct%x1f%s", "HEAD", "--branches", "--remotes", "--tags");
 		// Repozitář bez commitů končí chybou.
 		return result.ExitCode != 0
 			? Array.Empty<GitCommit>()
 			: result.Text.Split('\0', StringSplitOptions.RemoveEmptyEntries).Select(line =>
 			{
-				string[] parts = line.Split('\u001f', 4);
-				return new GitCommit(parts[0], parts[1], DateTimeOffset.FromUnixTimeSeconds(long.Parse(parts[2])).UtcDateTime, parts[3]);
+				string[] parts = line.Split('\u001f', 7);
+				return new GitCommit(parts[0], parts[1], parts[2].Split(' ', StringSplitOptions.RemoveEmptyEntries), RefNames(parts[3]),
+					parts[4], DateTimeOffset.FromUnixTimeSeconds(long.Parse(parts[5])).UtcDateTime, parts[6]);
 			}).ToList();
+	}
+
+	private static IReadOnlyList<string> RefNames(string decoration)
+	{
+		List<string> names = new List<string>();
+		foreach (string part in decoration.Split(", ", StringSplitOptions.RemoveEmptyEntries))
+		{
+			string name = part.Replace("HEAD -> ", "").Replace("tag: ", "");
+			// Odkaz na výchozí větev serveru (origin/HEAD) nic nového neříká.
+			if (!name.EndsWith("/HEAD", StringComparison.Ordinal))
+			{
+				names.Add(name.Replace("refs/heads/", "").Replace("refs/remotes/", "").Replace("refs/tags/", ""));
+			}
+		}
+		return names;
 	}
 
 	private static string Paths(IEnumerable<string> paths) => string.Join('\0', paths);

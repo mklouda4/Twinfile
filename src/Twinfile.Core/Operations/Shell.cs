@@ -199,6 +199,15 @@ public static partial class Shell
 		};
 	}
 
+	/// <summary>
+	/// Jde cestu napsat do terminálu na serveru? Jaký shell tam běží, nevíme, a každý čte uvozovky jinak
+	/// (fish zpětné lomítko, csh vykřičník, cmd je nezná vůbec), proto jen znaky, které nikde nic neznamenají.
+	/// </summary>
+	public static bool IsSafeOnServer(string directory)
+	{
+		return directory.All((char c) => char.IsLetterOrDigit(c) || "/ ._-+@,=:".Contains(c));
+	}
+
 	public static ShellKind? AsShell(string command)
 	{
 		switch (command.Trim().ToLowerInvariant())

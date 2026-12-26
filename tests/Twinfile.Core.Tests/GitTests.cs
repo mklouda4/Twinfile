@@ -154,6 +154,22 @@ public sealed class GitCommitTests : GitRepositoryTest
 	}
 
 	[Fact]
+	public async Task Repository_settings_cannot_run_a_program_when_reading()
+	{
+		_t.Write("repo/.gitattributes", "*.txt filter=x");
+		Git("add", "-A");
+		Git("commit", "-q", "-m", "druhý");
+		string command = "echo spuštěno > \"" + _t["stopa"].Replace('\\', '/') + "\"; cat";
+		Git("config", "filter.x.smudge", command);
+		Git("config", "log.showSignature", "true");
+		Git("config", "gpg.program", _t["není"]);
+
+		Assert.Equal("a"u8.ToArray(), await GitClient.CommittedAsync(Root, "a.txt"));
+		Assert.Equal(2, (await GitClient.LogAsync(Root, 10)).Count);
+		Assert.False(File.Exists(_t["stopa"]));
+	}
+
+	[Fact]
 	public async Task Committed_content_and_log_are_read()
 	{
 		_t.Write("repo/a.txt", "a2");
@@ -161,6 +177,8 @@ public sealed class GitCommitTests : GitRepositoryTest
 		Assert.Null(await GitClient.CommittedAsync(Root, "není.txt"));
 		GitCommit commit = Assert.Single(await GitClient.LogAsync(Root, 10));
 		Assert.Equal(("Test", "první"), (commit.Author, commit.Subject));
+		Assert.Equal(["main"], commit.Refs);
+		Assert.Empty(commit.Parents);
 	}
 }
 
@@ -181,6 +199,12 @@ public sealed class GitServerTests : GitRepositoryTest
 		_t.Write("repo/a.txt", "sloučené");
 		await Commit("sloučení", "a.txt");
 		Assert.Equal(3, Git("log", "-1", "--format=%h %p").Split(' ').Length);
+
+		IReadOnlyList<GitGraphRow> rows = GitGraph.Layout(await GitClient.LogAsync(Root, 10));
+		Assert.Equal(4, rows.Count);
+		Assert.Equal(["main"], rows[0].Commit.Refs);
+		Assert.Equal(["other"], rows.Single(r => r.Commit.Subject == "jiná").Commit.Refs);
+		Assert.Equal([0, 0], [rows[0].Column, rows[^1].Column]);
 	}
 
 	[Fact]

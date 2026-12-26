@@ -13,7 +13,7 @@ Správce souborů se dvěma panely po vzoru Total Commanderu a Průzkumníka. Je
 - **Porovnání souborů:** po řádcích, volitelně bez ohledu na mezery.
 - **Prohlížeč velkých souborů:** text i šestnáctkové zobrazení, volba kódování, hledání.
 - **Hledání souborů:** podle názvu i obsahu.
-- **Git:** stav souborů v repozitáři. Kliknutí na větev dole nabídne přepnutí a založení větve, fetch, pull, push, odložení změn, commit s výběrem souborů a historii.
+- **Git:** stav souborů v repozitáři. Kliknutí na větev dole nabídne přepnutí a založení větve, fetch, pull, push, odložení změn, commit s výběrem souborů a historii s grafem větví.
 - **Štítky:** barevné označení souborů.
 - **Příkazová řádka a terminál** přímo v okně, ve složce na SFTP i terminál na serveru.
 - **Náhrada Průzkumníka:** složky, disky a `Win+E` se můžou otevírat v Twinfile, [návod](docs/windows.md).
@@ -104,4 +104,4 @@ Nastavení a štítky se ukládají do `%APPDATA%\Twinfile`. Hesla k serverům j
 
 ## Stav
 
-Verze 0.10.0. Zdrojový kód verze 0.7.0 byl 26. 12. 2026 obnoven dekompilací z publishe, protože původní repozitář se ztratil. Proto v něm chybí komentáře a větší část testů, některé lokální proměnné mají generické názvy a build hlásí varování na nullable typy.
+Verze 0.11.0. Zdrojový kód verze 0.7.0 byl 26. 12. 2026 obnoven dekompilací z publishe, protože původní repozitář se ztratil. Proto v něm chybí komentáře a větší část testů, některé lokální proměnné mají generické názvy a build hlásí varování na nullable typy.

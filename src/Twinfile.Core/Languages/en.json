@@ -301,6 +301,8 @@
   "Zastaveno": "Stopped",
   "Terminál jde otevřít jen ve složce na disku nebo na serveru SFTP.": "A terminal can only be opened in a folder on disk or on an SFTP server.",
   "Název složky obsahuje řídicí znaky, v terminálu ji proto nejde otevřít.": "The folder name contains control characters, so it can't be opened in a terminal.",
+  "Složka má v názvu zvláštní znaky, terminál proto začíná v domovské složce.": "The folder name contains special characters, so the terminal starts in the home folder.",
+  "Složka má v názvu zvláštní znaky, přejdi do ní v terminálu ručně.": "The folder name contains special characters. Change to it manually in the terminal.",
   "Spojení se serverem se přerušilo: {0}": "The connection to the server was lost: {0}",
   "Ukládám {0} na server": "Saving {0} to the server",
   "Nahrávání bylo zrušeno.": "The upload was cancelled.",

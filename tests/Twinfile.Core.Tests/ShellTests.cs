@@ -18,6 +18,19 @@ public sealed class ShellTests
 		}
 	}
 
+	[Theory]
+	[InlineData("/home/žofie/Moje složka-1.2_x+y@z", true)]
+	[InlineData("/tmp/a'b", false)]
+	[InlineData("/tmp/a\\b", false)]
+	[InlineData("/tmp/a!b", false)]
+	[InlineData("/tmp/a&b", false)]
+	[InlineData("/tmp/a%b", false)]
+	[InlineData("/tmp/a\nb", false)]
+	public void Only_plain_names_are_typed_on_a_server(string directory, bool safe)
+	{
+		Assert.Equal(safe, Shell.IsSafeOnServer(directory));
+	}
+
 	[Fact]
 	public void Quotes_and_substitutions_stay_literal()
 	{

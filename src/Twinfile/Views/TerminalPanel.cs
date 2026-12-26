@@ -260,6 +260,10 @@ public partial class TerminalPanel : UserControl
 		Session s = _current;
 		if ((object)s != null)
 		{
+			if (s.Ssh != null && !Shell.IsSafeOnServer(directory))
+			{
+				throw new IOException(L.T("Složka má v názvu zvláštní znaky, přejdi do ní v terminálu ručně."));
+			}
 			string text = ((s.Kind == ShellKind.Bash) ? "\u0015" : "");
 			await s.Control.SendInputAsync(text + Shell.ChangeDirectoryCommand(s.Kind, directory) + "\r", CancellationToken.None);
 			FocusTerminal(s);
