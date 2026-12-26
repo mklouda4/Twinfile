@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Enumeration;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Twinfile.Core.Localization;
@@ -169,9 +170,63 @@ public sealed class LocalFileSystem : IFileSystem, IAsyncDisposable
 			}
 			else
 			{
+				if (!entry.IsLink && OperatingSystem.IsWindows())
+				{
+					DeleteLinksInside(entry.Path);
+				}
 				Directory.Delete(entry.Path, !entry.IsLink);
 			}
 		}, ct);
+	}
+
+	/// <summary>
+	/// Rekurzivní Directory.Delete na Windows skončí u junction chybou „Access denied“, i když ji smaže.
+	/// Odkazy na složky se proto odstraní předem; jejich cíl zůstane netknutý.
+	/// </summary>
+	private static void DeleteLinksInside(string directory)
+	{
+		FileSystemEnumerable<string> links = new FileSystemEnumerable<string>(directory, (ref FileSystemEntry e) => e.ToFullPath(), new EnumerationOptions
+		{
+			AttributesToSkip = FileAttributes.None,
+			IgnoreInaccessible = true,
+			RecurseSubdirectories = true
+		})
+		{
+			ShouldIncludePredicate = (ref FileSystemEntry e) => e.IsDirectory && (e.Attributes & FileAttributes.ReparsePoint) != 0,
+			ShouldRecursePredicate = (ref FileSystemEntry e) => (e.Attributes & FileAttributes.ReparsePoint) == 0
+		};
+		foreach (string path in links.ToList())
+		{
+			// Bez cíle jde o jiný druh složky (OneDrive, připojený svazek), s tou si poradí Directory.Delete.
+			if (new DirectoryInfo(path).LinkTarget != null)
+			{
+				Directory.Delete(path, recursive: false);
+			}
+		}
+	}
+
+	public Task<string> ResolveDirectoryAsync(string path, CancellationToken ct = default(CancellationToken))
+	{
+		return Task.Run(() => Resolve(Path.GetFullPath(path), 0), ct);
+	}
+
+	private static string Resolve(string path, int depth)
+	{
+		string? parent = Path.GetDirectoryName(path);
+		if (parent == null || depth > 100)
+		{
+			return path;
+		}
+		string current = Path.Combine(Resolve(parent, depth + 1), Path.GetFileName(path));
+		try
+		{
+			string? target = new DirectoryInfo(current).ResolveLinkTarget(returnFinalTarget: true)?.FullName;
+			return target == null ? current : Resolve(Path.TrimEndingDirectorySeparator(target), depth + 1);
+		}
+		catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+		{
+			return current;
+		}
 	}
 
 	public Task RenameAsync(FileEntry entry, string newPath, CancellationToken ct = default(CancellationToken))

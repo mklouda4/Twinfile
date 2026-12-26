@@ -136,6 +136,7 @@
   "Server": "Server",
   "Server {0} zatím neznáme.": "Server {0} isn't known yet.",
   "Servery": "Servers",
+  "Složka se během přesunu změnila, proto ve zdroji zůstala.": "The folder changed during the move, so it was kept in the source.",
   "Složka {0} v archivu není.": "Folder {0} isn't in the archive.",
   "Složku nejde zkopírovat do sebe samé.": "A folder can't be copied into itself.",
   "Smazat": "Delete",

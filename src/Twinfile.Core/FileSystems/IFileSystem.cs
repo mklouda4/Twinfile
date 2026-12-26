@@ -38,6 +38,12 @@ public interface IFileSystem : IAsyncDisposable
 
 	Task RenameAsync(FileEntry entry, string newPath, CancellationToken ct = default(CancellationToken));
 
+	/// <summary>Skutečná cesta ke složce bez odkazů po cestě. Slouží k poznání, že dvě cesty vedou na totéž místo.</summary>
+	Task<string> ResolveDirectoryAsync(string path, CancellationToken ct = default(CancellationToken))
+	{
+		return Task.FromResult(path);
+	}
+
 	Task<IWriteBatch> BeginBatchAsync(CancellationToken ct = default(CancellationToken))
 	{
 		return Task.FromResult((IWriteBatch)NoBatch.Instance);

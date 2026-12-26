@@ -88,7 +88,8 @@ Zkratky jdou změnit v Nastavení.
 |---|---|
 | `src/Twinfile.Core` | souborové systémy, kopírování, porovnání, hledání, Git, štítky, překlady |
 | `src/Twinfile` | okna, ovládací prvky a view modely |
-| `tests/Twinfile.App.Tests` | testy, spouští se `dotnet test` |
+| `tests/Twinfile.Core.Tests` | testy jádra: kopírování, přesun, mazání, ZIP, synchronizace |
+| `tests/Twinfile.App.Tests` | testy aplikace; všechny testy spouští `dotnet test` |
 
 Nastavení a štítky se ukládají do `%APPDATA%\Twinfile`. Hesla k serverům jdou uložit jen na Windows a šifrují se pro aktuální účet (DPAPI).
 

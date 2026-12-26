@@ -28,13 +28,16 @@ public sealed class SftpFileSystem : IFileSystem, IAsyncDisposable
 
 	public string Root => "/";
 
-	public string Home => _client.WorkingDirectory;
+	public string Home { get; }
+
+	private readonly SemaphoreSlim _resolveGate = new SemaphoreSlim(1, 1);
 
 	private SftpFileSystem(SftpClient client, SftpOptions options, string displayName)
 	{
 		_client = client;
 		_options = options;
 		DisplayName = displayName;
+		Home = client.WorkingDirectory;
 	}
 
 	public static async Task<SftpFileSystem> ConnectAsync(SftpOptions options, string displayName, CancellationToken ct = default(CancellationToken))
@@ -229,6 +232,25 @@ public sealed class SftpFileSystem : IFileSystem, IAsyncDisposable
 			throw new IOException(L.F($"{newPath} už existuje."));
 		}
 		await _client.RenameFileAsync(entry.Path, newPath, ct);
+	}
+
+	/// <summary>
+	/// SSH.NET neumí cestu přeložit přímo, ale po změně pracovní složky vrací její skutečnou cestu.
+	/// Ostatní operace používají jen absolutní cesty, takže jim změna nevadí.
+	/// </summary>
+	public async Task<string> ResolveDirectoryAsync(string path, CancellationToken ct = default(CancellationToken))
+	{
+		await _resolveGate.WaitAsync(ct);
+		try
+		{
+			await EnsureConnectedAsync(ct);
+			await _client.ChangeDirectoryAsync(path, ct);
+			return _client.WorkingDirectory;
+		}
+		finally
+		{
+			_resolveGate.Release();
+		}
 	}
 
 	public ValueTask DisposeAsync()

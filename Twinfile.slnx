@@ -5,5 +5,6 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Twinfile.App.Tests/Twinfile.App.Tests.csproj" />
+    <Project Path="tests/Twinfile.Core.Tests/Twinfile.Core.Tests.csproj" />
   </Folder>
 </Solution>

@@ -96,6 +96,7 @@ public sealed class CopyEngine(Func<FileEntry, FileEntry, CancellationToken, Tas
 			Stopwatch clock = Stopwatch.StartNew();
 			long lastReport = -1000L;
 			List<string> badDirectories = new List<string>();
+			Dictionary<(IFileSystem, string), string> resolved = new Dictionary<(IFileSystem, string), string>();
 			foreach (Step d in directories)
 			{
 				ct.ThrowIfCancellationRequested();
@@ -105,6 +106,10 @@ public sealed class CopyEngine(Func<FileEntry, FileEntry, CancellationToken, Tas
 					if ((object)fileEntry != null && !fileEntry.IsDirectory)
 					{
 						throw new IOException(L.T("V cíli je soubor se stejným jménem."));
+					}
+					if ((object)fileEntry != null && await IsSamePlaceAsync(d, fileEntry))
+					{
+						throw new IOException(L.T("Zdroj a cíl jsou stejné."));
 					}
 					if ((object)fileEntry == null)
 					{
@@ -139,6 +144,10 @@ public sealed class CopyEngine(Func<FileEntry, FileEntry, CancellationToken, Tas
 					if (existing.IsDirectory)
 					{
 						throw new IOException(L.T("V cíli je složka se stejným jménem."));
+					}
+					if (await IsSamePlaceAsync(f, existing))
+					{
+						throw new IOException(L.T("Zdroj a cíl jsou stejné."));
 					}
 					ConflictChoice? conflictChoice = forAll;
 					if (!conflictChoice.HasValue)
@@ -228,6 +237,12 @@ public sealed class CopyEngine(Func<FileEntry, FileEntry, CancellationToken, Tas
 					{
 						if (!(d2.From is LocalFileSystem))
 						{
+							// DeleteAsync maže i s obsahem, takže by vzal i to, co ve složce přibylo během přesunu.
+							// V dávce (ZIP) se obsah měnit nemůže a výpis by ještě ukazoval přesunuté soubory.
+							if (batches[d2.From] is NoBatch && (await d2.From.ListAsync(d2.Entry.Path, ct)).Count > 0)
+							{
+								throw new IOException(L.T("Složka se během přesunu změnila, proto ve zdroji zůstala."));
+							}
 							await d2.From.DeleteAsync(d2.Entry, ct);
 						}
 						else
@@ -247,6 +262,26 @@ public sealed class CopyEngine(Func<FileEntry, FileEntry, CancellationToken, Tas
 				await batches[item4].CommitAsync(ct);
 			}
 			Report("", force: true);
+			// Dvě různé cesty můžou přes odkaz vést na tutéž položku. Přesun by ji přepsal sebou samou a pak smazal.
+			async Task<bool> IsSamePlaceAsync(Step step, FileEntry existing)
+			{
+				string? sourceParent = step.From.GetParent(step.Entry.Path);
+				string? targetParent = step.To.GetParent(step.TargetPath);
+				if (step.From != step.To || sourceParent == null || targetParent == null || !step.To.NameComparer.Equals(step.Entry.Name, existing.Name))
+				{
+					return false;
+				}
+				return step.To.NameComparer.Equals(await ResolveAsync(step.From, sourceParent), await ResolveAsync(step.To, targetParent));
+			}
+			async Task<string> ResolveAsync(IFileSystem fs, string directory)
+			{
+				if (!resolved.TryGetValue((fs, directory), out string? path))
+				{
+					path = await fs.ResolveDirectoryAsync(directory, ct);
+					resolved[(fs, directory)] = path;
+				}
+				return path;
+			}
 			void Report(string name, bool force)
 			{
 				if (progress != null && (force || clock.ElapsedMilliseconds - lastReport >= 100))
