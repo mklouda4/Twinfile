@@ -18,7 +18,7 @@ namespace Twinfile.App.Services;
 public sealed record Update(string Version, string Notes, string Page, string Setup, string Hash, long Size);
 
 /// <summary>
-/// Nové verze na GitHubu. Ptá se nejvýš jednou denně a nic nestahuje ani neinstaluje, dokud o to uživatel neřekne.
+/// Nové verze na GitHubu. Ptá se jednou denně a nic nestahuje ani neinstaluje, dokud o to uživatel neřekne nebo si nezapne automatickou aktualizaci.
 /// Stahuje se jen z vydání tohohle projektu a spustí se jen soubor, který odpovídá otisku z GitHubu.
 /// </summary>
 public sealed class Updates
@@ -28,6 +28,9 @@ public sealed class Updates
 		public DateTime Checked { get; set; }
 
 		public Update? Found { get; set; }
+
+		/// <summary>Poslední automatická aktualizace, i když žádná nová verze nebyla.</summary>
+		public DateTime Automatic { get; set; }
 	}
 
 	private const string Project = "https://github.com/mklouda4/Twinfile/";
@@ -61,6 +64,29 @@ public sealed class Updates
 
 	/// <summary>Vývojová verze má číslo 0.0.0, ta by nabízela aktualizaci pořád.</summary>
 	public bool IsDue(DateTime now) => !_current.StartsWith("0.0.0", StringComparison.Ordinal) && (now - _saved.Checked).Duration() >= TimeSpan.FromDays(1.0);
+
+	/// <summary>Nastavený čas už nastal a od té doby se automatická aktualizace nezkoušela. Zmeškaný čas se tak dožene.</summary>
+	/// <param name="now">Místní čas.</param>
+	public bool IsAutomaticDue(DateTime now, TimeOnly time)
+	{
+		DateTime planned = now.Date + time.ToTimeSpan();
+		if (planned > now)
+		{
+			planned = planned.AddDays(-1.0);
+		}
+		DateTime last = _saved.Automatic.ToLocalTime();
+		return !_current.StartsWith("0.0.0", StringComparison.Ordinal) && (last < planned || last > now);
+	}
+
+	/// <summary>Další automatická aktualizace bude až v příští nastavený čas.</summary>
+	public void SkipAutomatic(DateTime now)
+	{
+		_saved.Automatic = now.ToUniversalTime();
+		JsonStore.Save(_path, _saved);
+	}
+
+	/// <summary>Přenosná verze a Linux instalátor nemají.</summary>
+	public static bool CanInstall => OperatingSystem.IsWindows() && IsInstalled(new CurrentUserRegistry(), Environment.ProcessPath);
 
 	/// <summary>Instalaci zná jen Windows; přenosnou verzi si uživatel vymění sám.</summary>
 	public static bool IsInstalled(IRegistryValues registry, string? program)

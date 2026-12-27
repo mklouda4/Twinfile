@@ -64,6 +64,10 @@ public partial class MainWindow : Window
 	/// <summary>Poprvé až chvíli po startu, ať ho nezdrží.</summary>
 	private readonly DispatcherTimer _updateTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(10.0) };
 
+	private readonly DispatcherTimer _autoUpdateTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(1.0) };
+
+	private readonly CancellationTokenSource _closed = new CancellationTokenSource();
+
 	private readonly DispatcherTimer _driveTimer = new DispatcherTimer
 	{
 		Interval = TimeSpan.FromSeconds(30L)
@@ -275,6 +279,18 @@ public partial class MainWindow : Window
 			await CheckUpdatesAsync();
 		};
 		_updateTimer.Start();
+		_autoUpdateTimer.Tick += async (object? _, EventArgs _) =>
+		{
+			// Dokud se stahuje, další pokus nezačne.
+			_autoUpdateTimer.Stop();
+			bool isFine = await UpdateAutomaticallyAsync();
+			if (!_closed.IsCancellationRequested)
+			{
+				_autoUpdateTimer.Interval = isFine ? TimeSpan.FromMinutes(1.0) : TimeSpan.FromHours(1.0);
+				_autoUpdateTimer.Start();
+			}
+		};
+		_autoUpdateTimer.Start();
 		ShowUpdate();
 		FolderTree.Tapped += async (object? _, TappedEventArgs e) =>
 		{
@@ -307,6 +323,8 @@ public partial class MainWindow : Window
 		{
 			_driveTimer.Stop();
 			_updateTimer.Stop();
+			_autoUpdateTimer.Stop();
+			_closed.Cancel();
 			_editTimer.Stop();
 			L.Changed -= OnLanguageChanged;
 			Terminals.CloseAll();
@@ -541,6 +559,55 @@ public partial class MainWindow : Window
 		catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or IOException or UnauthorizedAccessException)
 		{
 			// Bez připojení se to za hodinu zkusí znovu, uživatele to nemá rušit.
+		}
+	}
+
+	/// <summary>Nikdo u počítače není a zavřením se nic neztratí, ani otevřené okno, terminál nebo soubor ze serveru v editoru.</summary>
+	private bool CanCloseUnattended => WindowsShell.IdleTime >= TimeSpan.FromMinutes(5.0) && !NeedsCloseQuestion
+		&& OwnedWindows.Count == 0 && Terminals.SessionCount == 0 && _edits.Count == 0;
+
+	/// <summary>Vrátí false, když se to nepovedlo a má se to zkusit až za delší dobu.</summary>
+	private async Task<bool> UpdateAutomaticallyAsync()
+	{
+		Settings settings = _state.Settings;
+		if (!settings.CheckUpdates || !settings.AutoUpdate || !_state.Updates.IsAutomaticDue(DateTime.Now, settings.AutoUpdateTime)
+			|| !Updates.CanInstall || !CanCloseUnattended)
+		{
+			return true;
+		}
+		try
+		{
+			await _state.Updates.CheckAsync(_closed.Token);
+			ShowUpdate();
+			if (_state.Updates.Available is not { } update)
+			{
+				_state.Updates.SkipAutomatic(DateTime.Now);
+				return true;
+			}
+			string setup;
+			try
+			{
+				setup = await _state.Updates.DownloadAsync(update, null, _closed.Token);
+			}
+			catch (IOException)
+			{
+				// Vadný soubor by se jinak stahoval každou hodinu znovu.
+				_state.Updates.SkipAutomatic(DateTime.Now);
+				throw;
+			}
+			// Uživatel se mezitím mohl vrátit nebo to vypnout.
+			if (settings.CheckUpdates && settings.AutoUpdate && CanCloseUnattended)
+			{
+				// Už teď, aby se nepovedená instalace po spuštění neopakovala dokola.
+				_state.Updates.SkipAutomatic(DateTime.Now);
+				await InstallUpdateAsync(update, setup);
+			}
+			return true;
+		}
+		catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or IOException or UnauthorizedAccessException or OperationCanceledException or Win32Exception)
+		{
+			// Uživatel u toho není, tlačítko s novou verzí mu zůstane.
+			return false;
 		}
 	}
 

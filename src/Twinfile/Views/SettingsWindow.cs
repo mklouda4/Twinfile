@@ -101,6 +101,9 @@ public partial class SettingsWindow : Window
 		HiddenBox.IsChecked = s.ShowHidden;
 		FolderSizesBox.IsChecked = s.FolderSizes;
 		UpdatesBox.IsChecked = s.CheckUpdates;
+		AutoUpdatePart.IsVisible = Updates.CanInstall;
+		AutoUpdateBox.IsChecked = s.AutoUpdate;
+		AutoUpdateTime.SelectedTime = s.AutoUpdateTime.ToTimeSpan();
 		CommanderSidebarBox.IsChecked = s.CommanderSidebar;
 		ExplorerSidebarBox.IsChecked = s.ExplorerSidebar;
 		QuickBox.IsChecked = s.ShowQuickAccess;
@@ -452,9 +455,6 @@ public partial class SettingsWindow : Window
 		Pages.SelectedItem = NewsPage;
 	}
 
-	/// <summary>Přenosná verze a Linux instalátor nemají, tam se jen otevře stránka vydání.</summary>
-	private static bool CanInstall => OperatingSystem.IsWindows() && Updates.IsInstalled(new CurrentUserRegistry(), Environment.ProcessPath);
-
 	private void ShowUpdate(bool isChecked = false)
 	{
 		Update? update = _state.Updates.Available;
@@ -467,7 +467,7 @@ public partial class SettingsWindow : Window
 			return;
 		}
 		UpdateTitle.Text = L.F($"Vyšla nová verze {update.Version}");
-		UpdateButton.Content = CanInstall ? L.T("Aktualizovat") : L.T("Otevřít stránku ke stažení");
+		UpdateButton.Content = Updates.CanInstall ? L.T("Aktualizovat") : L.T("Otevřít stránku ke stažení");
 		foreach (string line in update.Notes.Split('\n').Where((string l) => l.TrimStart().StartsWith("- ", StringComparison.Ordinal)))
 		{
 			bool isDetail = line.StartsWith(' ');
@@ -515,7 +515,7 @@ public partial class SettingsWindow : Window
 		{
 			return;
 		}
-		if (!CanInstall)
+		if (!Updates.CanInstall)
 		{
 			await Launcher.LaunchUriAsync(new Uri(update.Page));
 			return;
@@ -606,6 +606,7 @@ public partial class SettingsWindow : Window
 		settings.ShowHidden = HiddenBox.IsChecked == true;
 		settings.FolderSizes = FolderSizesBox.IsChecked == true;
 		settings.CheckUpdates = UpdatesBox.IsChecked == true;
+		SaveAutoUpdate();
 		settings.CommanderSidebar = CommanderSidebarBox.IsChecked == true;
 		settings.ExplorerSidebar = ExplorerSidebarBox.IsChecked == true;
 		settings.ShowQuickAccess = QuickBox.IsChecked == true;
@@ -628,6 +629,20 @@ public partial class SettingsWindow : Window
 		_state.Save();
 		L.Use(settings.Language);
 		Close(true);
+	}
+
+	private void SaveAutoUpdate()
+	{
+		Settings settings = _state.Settings;
+		bool wanted = AutoUpdateBox.IsChecked == true;
+		TimeOnly time = AutoUpdateTime.SelectedTime is { } selected ? TimeOnly.FromTimeSpan(selected) : settings.AutoUpdateTime;
+		if (wanted && (!settings.AutoUpdate || settings.AutoUpdateTime != time))
+		{
+			// Dnešní čas, který už minul, se nedohání.
+			_state.Updates.SkipAutomatic(DateTime.Now);
+		}
+		settings.AutoUpdate = wanted;
+		settings.AutoUpdateTime = time;
 	}
 
 	private bool SaveExplorer()

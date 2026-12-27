@@ -46,8 +46,21 @@
             <CheckBox x:Name="FolderSizesBox" Content="{s:T 'Počítat velikosti složek automaticky'}" />
             <CheckBox x:Name="ConfirmCopyBox" Content="{s:T 'Ptát se před kopírováním a přesunem'}" />
             <CheckBox x:Name="ConfirmRecycleBox" Content="{s:T 'Ptát se před smazáním do koše'}" />
-            <CheckBox x:Name="UpdatesBox" Content="{s:T 'Kontrolovat aktualizace'}" />
             <TextBlock Classes="muted" Text="{s:T 'Trvalé smazání a přepsání souboru se potvrzuje vždycky.'}" TextWrapping="Wrap" />
+            <CheckBox x:Name="UpdatesBox" Content="{s:T 'Kontrolovat aktualizace'}" />
+            <StackPanel x:Name="AutoUpdatePart" Spacing="7" Margin="24,0,0,0" IsEnabled="{Binding #UpdatesBox.IsChecked}">
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <CheckBox x:Name="AutoUpdateBox" Content="{s:T 'Aktualizovat automaticky v'}" />
+                <TimePicker x:Name="AutoUpdateTime"
+                            ClockIdentifier="24HourClock"
+                            MinuteIncrement="5"
+                            IsEnabled="{Binding #AutoUpdateBox.IsChecked}"
+                            AutomationProperties.Name="{s:T 'Čas automatické aktualizace'}" />
+              </StackPanel>
+              <TextBlock Classes="muted"
+                         Text="{s:T 'Twinfile se přitom zavře a znovu otevře. Počká, až budeš aspoň 5 minut pryč od počítače a nebude nic rozdělaného. Když v ten čas neběží, aktualizuje se po dalším spuštění.'}"
+                         TextWrapping="Wrap" />
+            </StackPanel>
             <StackPanel x:Name="ExplorerPart" Spacing="7" Margin="0,14,0,0">
               <CheckBox x:Name="ExplorerBox" Content="{s:T 'Používat Twinfile místo Průzkumníka'}" />
               <TextBlock Classes="muted"

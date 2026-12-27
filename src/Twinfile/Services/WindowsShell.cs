@@ -183,6 +183,13 @@ public static class WindowsShell
 		}
 	}
 
+	private struct LastInput
+	{
+		public uint Size;
+
+		public uint Time;
+	}
+
 	private struct NativePoint
 	{
 		public int X;
@@ -420,6 +427,16 @@ public static class WindowsShell
 		return nativeMenu.Show();
 	}
 
+	/// <summary>Jak dlouho se nikdo nedotkl klávesnice ani myši, a to v žádném programu.</summary>
+	public static TimeSpan IdleTime
+	{
+		get
+		{
+			LastInput input = new LastInput { Size = (uint)Marshal.SizeOf<LastInput>() };
+			return OperatingSystem.IsWindows() && GetLastInputInfo(ref input) ? TimeSpan.FromMilliseconds(unchecked((uint)Environment.TickCount - input.Time)) : TimeSpan.Zero;
+		}
+	}
+
 	private static nint Handle(TopLevel owner)
 	{
 		return owner.TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
@@ -433,6 +450,9 @@ public static class WindowsShell
 
 	[DllImport("shell32.dll")]
 	private static extern int SHBindToParent(nint pidl, ref Guid id, [MarshalAs(UnmanagedType.Interface)] out IShellFolder folder, out nint child);
+
+	[DllImport("user32.dll")]
+	private static extern bool GetLastInputInfo(ref LastInput input);
 
 	[DllImport("user32.dll")]
 	private static extern nint CreatePopupMenu();

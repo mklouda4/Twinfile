@@ -31,6 +31,11 @@ public sealed class Settings
 	/// <summary>Jednou denně se zeptat GitHubu na novou verzi.</summary>
 	public bool CheckUpdates { get; set; } = true;
 
+	/// <summary>Novou verzi i sám nainstalovat, po čase <see cref="AutoUpdateTime"/>. Jen nainstalovaný Twinfile.</summary>
+	public bool AutoUpdate { get; set; }
+
+	public TimeOnly AutoUpdateTime { get; set; } = new TimeOnly(3, 0);
+
 	public List<string> LeftTabs { get; set; } = new List<string>();
 
 	public List<string> RightTabs { get; set; } = new List<string>();

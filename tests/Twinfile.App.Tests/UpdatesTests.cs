@@ -83,6 +83,26 @@ public sealed class UpdatesTests : IDisposable
 		Assert.False(Create("", current: "0.0.0-dev").IsDue(DateTime.UtcNow));
 	}
 
+	[Fact]
+	public void Automatic_update_runs_once_after_the_chosen_time()
+	{
+		TimeOnly time = new(15, 0);
+		DateTime day = new(2026, 12, 27, 0, 0, 0, DateTimeKind.Local);
+		Updates updates = Create("");
+		updates.SkipAutomatic(day.AddHours(14));
+		Assert.False(updates.IsAutomaticDue(day.AddHours(14.9), time));
+		Assert.True(updates.IsAutomaticDue(day.AddHours(15), time));
+
+		updates.SkipAutomatic(day.AddHours(15.1));
+		Updates restarted = Create("");
+		Assert.False(restarted.IsAutomaticDue(day.AddHours(23), time));
+		Assert.False(restarted.IsAutomaticDue(day.AddHours(38.9), time));
+		Assert.True(restarted.IsAutomaticDue(day.AddHours(39), time));
+		// Zmeškaný čas se dožene i další den dopoledne.
+		Assert.True(restarted.IsAutomaticDue(day.AddHours(57), time));
+		Assert.False(Create("", current: "0.0.0-dev").IsAutomaticDue(day.AddHours(57), time));
+	}
+
 	[Theory]
 	[InlineData("https://example.com/Twinfile-setup.exe")]
 	[InlineData("https://github.com/nekdo/Twinfile/releases/download/x/Twinfile-setup.exe")]
