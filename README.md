@@ -81,7 +81,7 @@ Ve složce `publish` vznikne `Twinfile.exe` a vedle něj web: složka `web`, `we
 
 ## Webové rozhraní
 
-`Twinfile Web.cmd` (nebo `./web.ps1`) otevře v prohlížeči správce souborů se dvěma panely nad celým počítačem, síťovými sdíleními i servery SFTP a S3. Má strom s připnutými složkami, nahrávání, stahování a porovnání složek i souborů. Dostane se k němu jen ten, kdo ho spustil. Na serveru je web zatím jen pro čtení: procházení, náhled, stahování a porovnání vyjmenovaných složek. Nastavení a zabezpečení popisuje [docs/web.md](docs/web.md).
+`Twinfile Web.cmd` (nebo `./web.ps1`) otevře v prohlížeči správce souborů se dvěma panely nad celým počítačem, síťovými sdíleními i servery SFTP a S3. Má strom s připnutými složkami, nahrávání, stahování a porovnání složek i souborů. Dostane se k němu jen ten, kdo ho spustil. `./web.ps1 -Install` ve vydané verzi ho spouští na pozadí po přihlášení. Na serveru je web zatím jen pro čtení: procházení, náhled, stahování a porovnání vyjmenovaných složek. Nastavení a zabezpečení popisuje [docs/web.md](docs/web.md).
 
 ## Výchozí zkratky
 

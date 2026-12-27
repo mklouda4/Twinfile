@@ -19,10 +19,24 @@ Otevře v prohlížeči správce se dvěma panely: disky, síťová sdílení (`
 - Jazyk (čeština, angličtina) se přepíná vpravo nahoře a pamatuje si ho prohlížeč.
 
 - Web smí všechno, co účet, pod kterým běží. Pustí jen toho, kdo přijde z téhož počítače a má klíč z vypsané adresy. Klíč platí do ukončení webu, takže se k souborům nedostanou ani ostatní přihlášení na témže počítači.
+- Web má vlastní jméno `twinfile-….localhost`, které vede jen na tento počítač a zůstává stejné. Na `localhost` by prohlížeč posílal přihlašovací cookie i programům na jiných portech, proto tam web neodpovídá.
 - Měnit něco jde jen s vlastní hlavičkou `X-Twinfile`, kterou cizí stránka v prohlížeči nepřidá.
 - Smazat natrvalo jde jen po výslovném potvrzení. Koš mají jen pevné disky.
 - Cesta dovnitř archivu se píše `D:\a.zip|/složka`.
 - Chybí: výpis sdílení na samotném `\\server`, Git a štítky. SFTP zatím není vyzkoušené proti skutečnému serveru.
+
+### Spouštění po přihlášení
+
+    ./web.ps1 -Install -WhatIf    # jen vypíše, co by se stalo
+    ./web.ps1 -Install
+    ./web.ps1 -Uninstall
+
+Jde jen z vydané verze (`publish.ps1`), spouští se ve složce, kde má zůstat. Přidá úlohu do Plánovače, která web po přihlášení spustí na pozadí pod stejným účtem a bez práv správce, a do nabídky Start zástupce Twinfile Web. Služba Windows to není schválně: neviděla by připojené disky ani uložená hesla.
+
+- Klíč pak zůstává stejný i po restartu. Leží v `%APPDATA%\Twinfile\web.key` zašifrovaný pro účet Windows; `-Uninstall` ho smaže. V cookie není: ta platí jen do ukončení webu, po restartu ho proto znovu otevři zástupcem.
+- Zástupce klíč neobsahuje a otevře web, jen když na portu opravdu běží Twinfile.
+- Když web na pozadí nenaběhne, důvod je v `%APPDATA%\Twinfile\web.log`.
+- Před výměnou za novou verzi spusť `-Uninstall`, jinak jsou soubory zamčené.
 
 Tahle část se zapne jen v prostředí Development s `LocalOnly=true`. Na serveru není vůbec dostupná.
 

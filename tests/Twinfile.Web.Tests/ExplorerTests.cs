@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Twinfile.Web.Auth;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -44,6 +45,33 @@ public sealed class ExplorerTests : IDisposable
         _t.Dispose();
     }
 
+    /// <summary>Na „localhost“ by cookie dostaly i programy na jiných portech, proto s vlastním jménem jiné neplatí.</summary>
+    [Theory]
+    [InlineData("twinfile-a1b2.localhost", 302)]
+    [InlineData("localhost", 401)]
+    [InlineData("127.0.0.1", 401)]
+    [InlineData("jiny.localhost", 401)]
+    public async Task Own_name_is_the_only_one_accepted(string name, int expected)
+    {
+        using WebApplicationFactory<Program> host = _host.WithWebHostBuilder(b => b.UseSetting("LocalHost", "twinfile-a1b2.localhost"));
+        HttpContext open = await Send("/open", "?key=" + Key, "");
+        Assert.Equal(expected, open.Response.StatusCode);
+        Assert.Equal(expected == 302, open.Response.Headers.SetCookie.Count > 0);
+        Assert.DoesNotContain("domain=", open.Response.Headers.SetCookie.ToString());
+        Assert.Equal(expected == 302 ? 200 : 401, (await Send("/api/places", "", "Twinfile-5188=" + Session(host))).Response.StatusCode);
+
+        Task<HttpContext> Send(string path, string query, string cookie) => host.Server.SendAsync(c =>
+        {
+            c.Connection.RemoteIpAddress = IPAddress.Loopback;
+            c.Request.Method = "GET";
+            c.Request.Scheme = "http";
+            c.Request.Host = new HostString(name, 5188);
+            c.Request.Path = path;
+            c.Request.QueryString = new QueryString(query);
+            c.Request.Headers.Cookie = cookie;
+        });
+    }
+
     [Theory]
     [InlineData("localhost", "127.0.0.1", Key, 200)]
     [InlineData("127.0.0.1", "127.0.0.1", Key, 200)]
@@ -57,7 +85,7 @@ public sealed class ExplorerTests : IDisposable
     {
         foreach (string path in new[] { "/api/places", "/explorer" })
         {
-            Assert.Equal(expected, (await Send(path, "", key == null ? "" : "Twinfile-5188=" + key)).Response.StatusCode);
+            Assert.Equal(expected, (await Send(path, "", key == null ? "" : "Twinfile-5188=" + (key == Key ? Session(_host) : key))).Response.StatusCode);
         }
         HttpContext open = await Send("/open", "?key=" + key, "");
         Assert.Equal(expected == 200 ? 302 : 401, open.Response.StatusCode);
@@ -370,7 +398,7 @@ public sealed class ExplorerTests : IDisposable
             Assert.Contains(response.Headers.GetValues("Set-Cookie"), c => c.StartsWith("Twinfile-Language=en"));
             HttpClient client = Client();
             client.DefaultRequestHeaders.Remove("Cookie");
-            client.DefaultRequestHeaders.Add("Cookie", $"Twinfile-5188={Key}; Twinfile-Language=en");
+            client.DefaultRequestHeaders.Add("Cookie", $"Twinfile-5188={Session(_host)}; Twinfile-Language=en");
             string page = await client.GetStringAsync("/explorer");
             Assert.Contains("lang=\"en\"", page);
             Assert.Contains("Folder tree", page);
@@ -575,10 +603,39 @@ public sealed class ExplorerTests : IDisposable
         throw new TimeoutException();
     }
 
+    private static string Session(WebApplicationFactory<Program> host) => host.Services.GetRequiredService<LocalKey>().Session;
+
+    /// <summary>Stálý klíč v cookie být nesmí a cookie z minulého spuštění už neplatí.</summary>
+    [Fact]
+    public async Task Cookie_is_not_the_key_and_ends_with_the_web()
+    {
+        using WebApplicationFactory<Program> restarted = _host.WithWebHostBuilder(_ => { });
+        string old = Session(_host);
+        Assert.NotEqual(old, Session(restarted));
+
+        HttpContext open = await Send(_host, "/open", "?key=" + Key, "");
+        Assert.Contains(old, open.Response.Headers.SetCookie.ToString());
+        Assert.DoesNotContain(Key, open.Response.Headers.SetCookie.ToString());
+        Assert.Equal(200, (await Send(_host, "/api/places", "", old)).Response.StatusCode);
+        Assert.Equal(401, (await Send(_host, "/api/places", "", Key)).Response.StatusCode);
+        Assert.Equal(401, (await Send(restarted, "/api/places", "", old)).Response.StatusCode);
+
+        static Task<HttpContext> Send(WebApplicationFactory<Program> host, string path, string query, string cookie) => host.Server.SendAsync(c =>
+        {
+            c.Connection.RemoteIpAddress = IPAddress.Loopback;
+            c.Request.Method = "GET";
+            c.Request.Scheme = "http";
+            c.Request.Host = new HostString("localhost", 5188);
+            c.Request.Path = path;
+            c.Request.QueryString = new QueryString(query);
+            c.Request.Headers.Cookie = "Twinfile-5188=" + cookie;
+        });
+    }
+
     private HttpClient Client(bool header = true)
     {
         HttpClient client = new(_host.Server.CreateHandler(c => c.Connection.RemoteIpAddress = IPAddress.Loopback)) { BaseAddress = new Uri("http://localhost:5188") };
-        client.DefaultRequestHeaders.Add("Cookie", "Twinfile-5188=" + Key);
+        client.DefaultRequestHeaders.Add("Cookie", "Twinfile-5188=" + Session(_host));
         if (header)
         {
             client.DefaultRequestHeaders.Add("X-Twinfile", "1");

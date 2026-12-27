@@ -39,7 +39,7 @@ public static class WebAuth
         AuthlyOptions authly = builder.Configuration.GetSection("Authly").Get<AuthlyOptions>() ?? new AuthlyOptions();
         if (builder.IsLocalOnly())
         {
-            builder.Services.AddSingleton(new LocalKey(builder.Configuration["LocalKey"]));
+            builder.Services.AddSingleton(new LocalKey(builder.Configuration["LocalKey"], builder.Configuration["LocalHost"]));
             builder.Services.AddAuthentication(LocalOnlyHandler.Scheme)
                 .AddScheme<AuthenticationSchemeOptions, LocalOnlyHandler>(LocalOnlyHandler.Scheme, null);
         }
@@ -105,28 +105,52 @@ public static class WebAuth
 }
 
 /// <summary>
-/// Klíč platný do ukončení webu. Na localhost se dostane každý, kdo je na počítači přihlášený, i přes vzdálenou
+/// Klíč k místnímu webu. Na localhost se dostane každý, kdo je na počítači přihlášený, i přes vzdálenou
 /// plochu; klíč ale zná jen ten, kdo web spustil.
 /// </summary>
-public sealed class LocalKey(string? value)
+/// <param name="host">
+/// Vlastní jméno webu, třeba „twinfile-a1b2.localhost“. Cookie se posílá na všechny porty téhož jména, takže na
+/// „localhost“ by ji dostal i cizí program na jiném portu. Když je jméno zadané, jiné neplatí.
+/// </param>
+public sealed class LocalKey(string? value, string? host = null)
 {
+    private readonly string? _host = string.IsNullOrEmpty(host) || host.EndsWith(".localhost", StringComparison.Ordinal)
+        ? host : throw new InvalidOperationException("LocalHost musí končit na .localhost.");
+
     public string Value { get; } = value is { Length: >= 32 } ? value : Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+
+    /// <summary>
+    /// Hodnota cookie, platí do ukončení webu. Klíč může být stálý, a kdyby byl v cookie on sám, zachytil by ho
+    /// program, který obsadí port, když web zrovna neběží.
+    /// </summary>
+    public string Session { get; } = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
 
     // Cookie se mezi porty téhož jména sdílejí, proto je port ve jméně.
     private static string CookieName(HttpContext context) => "Twinfile-" + context.Request.Host.Port;
 
-    public bool IsValid(string? key) => key != null && CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(key), Encoding.UTF8.GetBytes(Value));
+    // Cizí stránka v prohlížeči může své jméno přesměrovat na 127.0.0.1; adresa pak sedí, jméno serveru ale ne.
+    public bool IsThisComputer(HttpContext context)
+    {
+        string name = context.Request.Host.Host;
+        return context.Connection.RemoteIpAddress is { } address && IPAddress.IsLoopback(address)
+            && (string.IsNullOrEmpty(_host) ? name is "localhost" or "127.0.0.1" or "[::1]" : name.Equals(_host, StringComparison.OrdinalIgnoreCase));
+    }
 
-    public bool IsSignedIn(HttpContext context) => IsValid(context.Request.Cookies[CookieName(context)]);
+    private static bool Same(string? given, string expected) =>
+        given != null && CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(given), Encoding.UTF8.GetBytes(expected));
 
-    /// <summary>První otevření s klíčem v adrese ho uloží do cookie.</summary>
+    public bool IsValid(string? key) => Same(key, Value);
+
+    public bool IsSignedIn(HttpContext context) => Same(context.Request.Cookies[CookieName(context)], Session);
+
+    /// <summary>Otevření s klíčem v adrese přihlásí prohlížeč do ukončení webu.</summary>
     public IResult Open(HttpContext context, string? key)
     {
-        if (!LocalOnlyHandler.IsThisComputer(context) || !IsValid(key))
+        if (!IsThisComputer(context) || !IsValid(key))
         {
             return Results.Text(LocalOnlyHandler.Help, "text/plain; charset=utf-8", statusCode: StatusCodes.Status401Unauthorized);
         }
-        context.Response.Cookies.Append(CookieName(context), Value, new CookieOptions { HttpOnly = true, SameSite = SameSiteMode.Strict, IsEssential = true });
+        context.Response.Cookies.Append(CookieName(context), Session, new CookieOptions { HttpOnly = true, SameSite = SameSiteMode.Strict, IsEssential = true });
         return Results.LocalRedirect("/explorer");
     }
 }
@@ -137,12 +161,7 @@ internal sealed class LocalOnlyHandler(IOptionsMonitor<AuthenticationSchemeOptio
 {
     public new const string Scheme = "LocalOnly";
 
-    public const string Help = "Otevři adresu s klíčem, kterou vypsal web.ps1.";
-
-    // Cizí stránka v prohlížeči může své jméno přesměrovat na 127.0.0.1; adresa pak sedí, jméno serveru ale ne.
-    public static bool IsThisComputer(HttpContext context) =>
-        context.Connection.RemoteIpAddress is { } address && IPAddress.IsLoopback(address)
-        && context.Request.Host.Host is ("localhost" or "127.0.0.1" or "[::1]");
+    public const string Help = "Otevři web zástupcem Twinfile Web, nebo adresou s klíčem, kterou vypsal web.ps1.";
 
     protected override async Task HandleChallengeAsync(AuthenticationProperties properties)
     {
@@ -153,7 +172,7 @@ internal sealed class LocalOnlyHandler(IOptionsMonitor<AuthenticationSchemeOptio
 
     protected override Task<AuthenticateResult> HandleAuthenticateAsync()
     {
-        if (!IsThisComputer(Context) || !key.IsSignedIn(Context))
+        if (!key.IsThisComputer(Context) || !key.IsSignedIn(Context))
         {
             return Task.FromResult(AuthenticateResult.Fail("Bez přihlášení jen z téhož počítače a s klíčem."));
         }
