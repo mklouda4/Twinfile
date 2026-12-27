@@ -36,6 +36,8 @@ public sealed class AppState
 
 	public Updates Updates { get; }
 
+	public ScriptLibrary Scripts { get; }
+
 	public AppState(string directory)
 	{
 		_settingsPath = Path.Combine(directory, "settings.json");
@@ -44,6 +46,7 @@ public sealed class AppState
 		Shortcuts = new Shortcuts(Settings);
 		L.Use(Settings.Language);
 		Updates = new Updates(directory, AppInfo.Version);
+		Scripts = new ScriptLibrary(Path.Combine(directory, "scripts"));
 		Tags = new TagStore(Path.Combine(directory, "tags.json"));
 	}
 

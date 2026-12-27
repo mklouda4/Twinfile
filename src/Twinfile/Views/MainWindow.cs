@@ -138,7 +138,7 @@ public partial class MainWindow : Window
 		{
 			panel.CommandTyped = (string text) =>
 			{
-				if (!CommandBar.IsVisible)
+				if (!CommandBar.IsInputVisible)
 				{
 					return false;
 				}
@@ -237,10 +237,12 @@ public partial class MainWindow : Window
 		CommandBar.DirectoryChangeRequested += (string path) => _active.Vm.Tab.GoAsync(new Twinfile.Core.FileSystems.Location(LocalFileSystem.Instance, path));
 		CommandBar.Finished += async () =>
 		{
+			ShowCommandBar();
 			await RefreshAsync();
 		};
 		CommandBar.Left += () =>
 		{
+			ShowCommandBar();
 			_active.List.Focus();
 		};
 		foreach (PanelView view in new[] { Left, Right })
@@ -454,7 +456,7 @@ public partial class MainWindow : Window
 		isVisible = (PanelSplitter.IsVisible = !isExplorer);
 		right.IsVisible = isVisible;
 		KeyBar.IsVisible = !isExplorer;
-		CommandBar.IsVisible = !isExplorer && _state.Settings.ShowCommandLine;
+		ShowCommandBar();
 		ColumnDefinitions columnDefinitions = Body.ColumnDefinitions;
 		columnDefinitions[0].Width = new GridLength(sidebarShown ? _state.Settings.SidebarWidth : 0.0);
 		columnDefinitions[1].Width = new GridLength(sidebarShown ? 6 : 0);
@@ -1140,17 +1142,19 @@ public partial class MainWindow : Window
 			return ToggleTerminalAsync;
 		case "git":
 			return () => ShowGitMenuAsync(_active);
+		case "scripts":
+			return Do(() => ShowScriptsMenu(_active));
 		case "terminalWindow":
 			return OpenTerminalWindowAsync;
 		case "commandLine":
-			if (CommandBar.IsVisible)
+			if (CommandBar.IsInputVisible)
 			{
 				return Do(CommandBar.FocusInput);
 			}
 			break;
 		case "insertName":
 		{
-			if (!CommandBar.IsVisible)
+			if (!CommandBar.IsInputVisible)
 			{
 				break;
 			}
@@ -2160,6 +2164,9 @@ public partial class MainWindow : Window
 			Add(contextMenu, L.T("Smazat"), "Delete", () => DeleteAsync(permanent: false));
 		}
 		Add(contextMenu, L.T("Nová složka"), _state.Shortcuts.Get("newFolder"), NewFolderAsync);
+		MenuItem scripts = new MenuItem { Header = L.T("Skripty") };
+		FillScripts(scripts.Items, panel);
+		contextMenu.Items.Add(scripts);
 		if (tab.Current is null)
 		{
 			return;

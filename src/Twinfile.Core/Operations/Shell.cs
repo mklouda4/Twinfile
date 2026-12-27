@@ -19,6 +19,10 @@ public static partial class Shell
 
 	private const string DirectoryVariable = "TWINFILE_DIRECTORY";
 
+	private const string ScriptVariable = "TWINFILE_SCRIPT";
+
+	private const string FilesVariable = "TWINFILE_FILES";
+
 	public static IReadOnlyList<ShellKind> Available
 	{
 		get
@@ -138,6 +142,42 @@ public static partial class Shell
 		}
 		}
 		return program;
+	}
+
+	/// <summary>Spustí skript ze souboru. Názvy souborů dostane jako parametry a žádný z nich se nepřečte jako příkaz.</summary>
+	public static ProcessStartInfo BuildScript(ShellKind kind, string script, IReadOnlyList<string> files, string directory)
+	{
+		switch (kind)
+		{
+		case ShellKind.Cmd:
+		{
+			// Hodnotu proměnné už cmd znovu nerozvine, takže procenta v názvech zůstanou. Uvozovky v názvu na Windows být nemůžou.
+			ProcessStartInfo program = Build(kind, "%" + ScriptVariable + "% %" + FilesVariable + "%", directory);
+			program.Environment[ScriptVariable] = "\"" + script + "\"";
+			// Prázdnou proměnnou by cmd nechal i s procenty.
+			program.Environment[FilesVariable] = files.Count == 0 ? " " : string.Join(' ', files.Select((string file) => "\"" + file + "\""));
+			return program;
+		}
+		case ShellKind.Bash:
+		{
+			ProcessStartInfo program = Build(kind, "", directory);
+			program.ArgumentList.Clear();
+			foreach (string argument in files.Prepend(script))
+			{
+				program.ArgumentList.Add(argument);
+			}
+			return program;
+		}
+		default:
+		{
+			string command = string.Join(' ', files.Prepend(script).Select(QuotePowerShell));
+			ProcessStartInfo program = Build(kind, "& " + command + "; exit $LASTEXITCODE", directory);
+			// Windows skripty ze souboru ve výchozím stavu nepustí. Tyhle si uživatel napsal sám.
+			program.ArgumentList.Insert(0, "-ExecutionPolicy");
+			program.ArgumentList.Insert(1, "Bypass");
+			return program;
+		}
+		}
 	}
 
 	/// <summary>Text mezi procenty cmd nahradí proměnnou i v uvozovkách a zakázat mu to nejde.</summary>

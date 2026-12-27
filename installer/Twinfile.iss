@@ -54,8 +54,8 @@ cs.CloseTwinfile=Twinfile je spuštěný. Zavři ho a pokračuj.
 en.CloseTwinfile=Twinfile is running. Close it and continue.
 cs.CloseWeb=Web Twinfile je spuštěný. Ukonči ho (Ctrl+C v jeho okně) a pokračuj.
 en.CloseWeb=The Twinfile web is running. Stop it (Ctrl+C in its window) and continue.
-cs.DeleteSettings=Smazat i nastavení, štítky a uložené servery?%n%n%1%n%nPoužívá je i přenosná verze Twinfile, pokud ji máš.
-en.DeleteSettings=Delete settings, tags and saved servers too?%n%n%1%n%nThe portable version of Twinfile uses them as well, if you have one.
+cs.DeleteSettings=Smazat i nastavení, štítky, skripty a uložené servery?%n%n%1%n%nPoužívá je i přenosná verze Twinfile, pokud ji máš.
+en.DeleteSettings=Delete settings, tags, scripts and saved servers too?%n%n%1%n%nThe portable version of Twinfile uses them as well, if you have one.
 
 [Types]
 Name: "full"; Description: "{cm:TypeFull}"

@@ -44,6 +44,7 @@ public sealed class Shortcuts(Settings settings)
 		new CommandInfo("git", ShortcutScope.Main, L.N("Git"), "Ctrl+Shift+G"),
 		new CommandInfo("terminal", ShortcutScope.Main, L.N("Terminál"), "F9"),
 		new CommandInfo("terminalWindow", ShortcutScope.Main, L.N("Terminál v samostatném okně"), "Shift+F9"),
+		new CommandInfo("scripts", ShortcutScope.Main, L.N("Skripty"), "Ctrl+Shift+S"),
 		new CommandInfo("settings", ShortcutScope.Main, L.N("Nastavení"), "Ctrl+OemComma"),
 		new CommandInfo("toRight", ShortcutScope.Compare, L.N("Kopírovat doprava"), "Right"),
 		new CommandInfo("toLeft", ShortcutScope.Compare, L.N("Kopírovat doleva"), "Left"),

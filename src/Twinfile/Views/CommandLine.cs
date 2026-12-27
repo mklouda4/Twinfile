@@ -44,6 +44,15 @@ public partial class CommandLine : UserControl
 
 	public bool IsRunning => _running != null;
 
+	public bool IsOutputVisible => OutputPanel.IsVisible;
+
+	/// <summary>Bez řádky zůstane jen výstup a tlačítko Zastavit.</summary>
+	public bool IsInputVisible
+	{
+		get => Input.IsVisible;
+		set => Input.IsVisible = Prompt.IsVisible = value;
+	}
+
 	public ShellKind Kind
 	{
 		get
@@ -265,13 +274,13 @@ public partial class CommandLine : UserControl
 			else
 			{
 				OutputPanel.IsVisible = true;
-				if (IsRunning)
+				if (IsBusy())
 				{
-					Output.Append(new (string, OutputKind)[] { (L.T("Předchozí příkaz ještě běží. Zastavíš ho Ctrl+C."), OutputKind.Error) });
 					return;
 				}
 				Remember(command);
-				await RunAsync(command, text);
+				ShellKind kind = Kind;
+				await RunAsync(command, text, () => Shell.Build(kind, command, text));
 			}
 		}
 		catch (Exception ex) when ((ex is Win32Exception || ex is ArgumentException || ex is IOException) ? true : false)
@@ -279,6 +288,25 @@ public partial class CommandLine : UserControl
 			OutputPanel.IsVisible = true;
 			Output.Append(new (string, OutputKind)[] { (ex.Message, OutputKind.Error) });
 		}
+	}
+
+	/// <param name="files">Soubory, které skript dostane jako parametry.</param>
+	public async Task RunScriptAsync(Script script, IReadOnlyList<string> files, string directory)
+	{
+		OutputPanel.IsVisible = true;
+		if (!IsBusy())
+		{
+			await RunAsync(script.Name, directory, () => Shell.BuildScript(script.Kind, script.Path, files, directory));
+		}
+	}
+
+	private bool IsBusy()
+	{
+		if (IsRunning)
+		{
+			Output.Append(new (string, OutputKind)[] { (L.T("Předchozí příkaz ještě běží. Zastavíš ho Ctrl+C."), OutputKind.Error) });
+		}
+		return IsRunning;
 	}
 
 	public static void OpenTerminal(ShellKind kind, string directory)
@@ -294,7 +322,7 @@ public partial class CommandLine : UserControl
 		Input.Text = "";
 	}
 
-	private async Task RunAsync(string command, string directory)
+	private async Task RunAsync(string command, string directory, Func<ProcessStartInfo> build)
 	{
 		CancellationTokenSource running = (_running = new CancellationTokenSource());
 		StopButton.IsVisible = true;
@@ -310,11 +338,10 @@ public partial class CommandLine : UserControl
 		};
 		timer.Start();
 		Stopwatch clock = Stopwatch.StartNew();
-		ShellKind kind = Kind;
 		string item;
 		try
 		{
-			int num = await Task.Run(() => Shell.RunAsync(Shell.Build(kind, command, directory), (string text, bool isError) =>
+			int num = await Task.Run(() => Shell.RunAsync(build(), (string text, bool isError) =>
 			{
 				lines.Enqueue((text, (!isError) ? OutputKind.Text : OutputKind.Error));
 			}, running.Token));
