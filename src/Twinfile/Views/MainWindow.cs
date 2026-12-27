@@ -132,14 +132,16 @@ public partial class MainWindow : Window
 		JobsView.ItemsSource = _jobs.Running;
 		foreach (PanelView panel in new[] { Left, Right })
 		{
-			panel.CommandTyped += (string text) =>
+			panel.CommandTyped = (string text) =>
 			{
-				if (CommandBar.IsVisible)
+				if (!CommandBar.IsVisible)
 				{
-					CommandBar.FocusInput();
-					CommandBar.Input.Text += text;
-					CommandBar.Input.CaretIndex = CommandBar.Input.Text.Length;
+					return false;
 				}
+				CommandBar.FocusInput();
+				CommandBar.Input.Text += text;
+				CommandBar.Input.CaretIndex = CommandBar.Input.Text.Length;
+				return true;
 			};
 			panel.List.GotFocus += (object? _, FocusChangedEventArgs _) =>
 			{
@@ -1417,7 +1419,7 @@ public partial class MainWindow : Window
 			return;
 		}
 		RequireWritable(tab.FileSystem);
-		bool recycle = !permanent && tab.FileSystem is LocalFileSystem && RecycleBin.IsSupported && LocalFileSystem.IsOnFixedDisk(tab.Location.Path);
+		bool recycle = !permanent && RecycleBin.IsAvailable(tab.Location);
 		string what = ((entries.Count == 1) ? ("„" + entries[0].Name + "“") : Format.Items(entries.Count));
 		string question = recycle ? L.F($"Přesunout {what} do koše?") : L.F($"Smazat {what} natrvalo? Tohle nejde vrátit.");
 		bool ask = !recycle || _state.Settings.ConfirmRecycle;
@@ -1426,7 +1428,7 @@ public partial class MainWindow : Window
 			return;
 		}
 		IFileSystem fs = tab.FileSystem;
-		string? next = tab.Rows.Skip(tab.Cursor).Concat(tab.Rows.Take(tab.Cursor).Reverse()).FirstOrDefault((FileEntry r) => !entries.Contains(r))?.Name;
+		string? next = TabVm.NextAfter(tab.Rows, tab.Cursor, entries)?.Name;
 		OperationResult? result = await _jobs.RunAsync(L.F($"Mažu {what}"), async (JobVm job) =>
 		{
 			if (recycle)

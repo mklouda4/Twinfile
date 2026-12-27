@@ -113,28 +113,28 @@ public sealed class ZipFileSystem(string archivePath) : IFileSystem, IAsyncDispo
 		await _gate.WaitAsync(ct);
 		try
 		{
-			FileInfo fileInfo = new FileInfo(archivePath);
-			(DateTime, long) tuple = (fileInfo.LastWriteTimeUtc, fileInfo.Exists ? fileInfo.Length : (-1));
-			if (_tree != null)
-			{
-				(DateTime, long) tuple2 = tuple;
-				(DateTime, long) stamp = _stamp;
-				if (tuple2.Item1 == stamp.Item1 && tuple2.Item2 == stamp.Item2)
-				{
-					return _tree;
-				}
-			}
-			_stamp = tuple;
-			return _tree = await Task.Run(() =>
-			{
-				using ZipArchive zip = ZipFile.OpenRead(archivePath);
-				return BuildTree(zip);
-			}, ct);
+			return await LoadTreeAsync(ct);
 		}
 		finally
 		{
 			_gate.Release();
 		}
+	}
+
+	/// <summary>Volá se jen s drženým zámkem.</summary>
+	private async Task<VirtualTree> LoadTreeAsync(CancellationToken ct)
+	{
+		(DateTime, long) stamp = CurrentStamp();
+		if (_tree != null && stamp == _stamp)
+		{
+			return _tree;
+		}
+		_stamp = stamp;
+		return _tree = await Task.Run(() =>
+		{
+			using ZipArchive zip = ZipFile.OpenRead(archivePath);
+			return BuildTree(zip);
+		}, ct);
 	}
 
 	private static VirtualTree BuildTree(ZipArchive zip)
@@ -369,11 +369,12 @@ public sealed class ZipFileSystem(string archivePath) : IFileSystem, IAsyncDispo
 
 	public async Task<IWriteBatch> BeginBatchAsync(CancellationToken ct = default(CancellationToken))
 	{
-		await TreeAsync(ct);
 		await _gate.WaitAsync(ct);
 		string temp = archivePath + "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".twtmp";
 		try
 		{
+			// Až se zámkem: konec předchozí dávky seznam zahazuje a dávka bez něj by na něj čekala sama na sebe.
+			await LoadTreeAsync(ct);
 			await Task.Run(() =>
 			{
 				File.Copy(archivePath, temp);

@@ -14,6 +14,8 @@ internal sealed class RemoteFileSystem(string id = "remote") : IFileSystem
 
 	public Action<string> OnWritten { get; set; } = _ => { };
 
+	public Action OnFind { get; set; } = () => { };
+
 	public Action<string> OnCreateDirectory { get; set; } = _ => { };
 
 	public string Id => id;
@@ -34,7 +36,11 @@ internal sealed class RemoteFileSystem(string id = "remote") : IFileSystem
 
 	public Task<IReadOnlyList<FileEntry>> ListAsync(string path, CancellationToken ct = default) => Inner.ListAsync(path, ct);
 
-	public Task<FileEntry?> FindAsync(string path, CancellationToken ct = default) => Inner.FindAsync(path, ct);
+	public Task<FileEntry?> FindAsync(string path, CancellationToken ct = default)
+	{
+		OnFind();
+		return Inner.FindAsync(path, ct);
+	}
 
 	public async Task<Stream> OpenReadAsync(string path, CancellationToken ct = default) => OnRead(path, await Inner.OpenReadAsync(path, ct));
 

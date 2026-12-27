@@ -115,4 +115,34 @@ public sealed class ZipTests : IDisposable
 		Assert.Equal("yy", Content()["e/sub/y.txt"]);
 		AssertNoTemporaryFile();
 	}
+
+	[Fact]
+	public async Task Second_copy_waits_for_the_first_and_both_are_kept()
+	{
+		_t.Write("a/1.txt", "first");
+		_t.Write("b/2.txt", "second");
+		using CancellationTokenSource stop = new(TimeSpan.FromSeconds(20));
+		IWriteBatch first = await _zip.BeginBatchAsync();
+		Task<OperationResult> second = Copying.Run(await Copying.Items(_t.At("b"), Root, "2.txt"), move: false, ct: stop.Token);
+		await _zip.WriteAsync("/1.txt", new MemoryStream("first"u8.ToArray()), null);
+		await first.CommitAsync();
+		await first.DisposeAsync();
+
+		Assert.Empty((await second).Errors);
+		Assert.Equal("first", Content()["1.txt"]);
+		Assert.Equal("second", Content()["2.txt"]);
+		AssertNoTemporaryFile();
+	}
+
+	[Fact]
+	public async Task Move_inside_one_archive_opened_twice_loses_nothing()
+	{
+		ZipFileSystem again = new(_t["z/test.zip"]);
+
+		OperationResult result = await Copying.Run(await Copying.Items(new Location(again, "/d"), Root, "x.txt"), move: true);
+
+		Assert.Empty(result.Errors);
+		Assert.Equal("x", Content()["x.txt"]);
+		Assert.Equal(["d/sub/y.txt", "dx.txt", "x.txt"], Content().Keys.Order(StringComparer.Ordinal));
+	}
 }

@@ -41,7 +41,8 @@ public static class Secrets
 		{
 			throw new PlatformNotSupportedException();
 		}
-		fixed (byte* data2 = data)
+		// Z prázdného pole by byl nulový ukazatel a ten Windows odmítnou.
+		fixed (byte* data2 = data.Length == 0 ? new byte[1] : data)
 		{
 			Blob blob = new Blob
 			{

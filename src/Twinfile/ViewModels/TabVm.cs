@@ -163,6 +163,13 @@ public sealed partial class TabVm : ObservableObject, IDisposable
 		}
 	}
 
+	/// <summary>Kam po smazání položek postavit kurzor: na nejbližší další, jinak na předchozí.</summary>
+	public static FileEntry? NextAfter(IReadOnlyList<FileEntry> rows, int cursor, IEnumerable<FileEntry> removed)
+	{
+		HashSet<string> paths = removed.Select(e => e.Path).ToHashSet();
+		return rows.Skip(cursor).Concat(rows.Take(cursor).Reverse()).FirstOrDefault(r => !paths.Contains(r.Path));
+	}
+
 	public event Action? RowsChanged;
 
 	public event Action? Repaint;

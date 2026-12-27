@@ -114,7 +114,6 @@ public sealed class Comparisons(IHostApplicationLifetime lifetime)
         {
             throw new ExplorerException(L.T("Není co provést"));
         }
-        HashSet<SyncAction> permanent = [];
         foreach ((SyncAction delete, SyncAction copy, Location side) in new[]
         {
             (SyncAction.DeleteLeft, SyncAction.CopyToLeft, comparison.Left),
@@ -125,11 +124,8 @@ public sealed class Comparisons(IHostApplicationLifetime lifetime)
             {
                 throw new ExplorerException(L.T("Do tohoto archivu zapisovat nejde."));
             }
-            if (plan.Any(p => p.Action == delete) && !Places.HasRecycleBin(side))
-            {
-                permanent.Add(delete);
-            }
         }
+        IReadOnlySet<SyncAction> permanent = SyncRunner.PermanentDeletes(comparison.Left, comparison.Right, plan);
         if (permanent.Count > 0 && !request.Permanent)
         {
             throw new ExplorerException(L.T("Tady koš není, položky jde smazat jen natrvalo."));

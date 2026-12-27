@@ -94,4 +94,15 @@ public sealed class ListAndShortcutTests : IDisposable
 		File.WriteAllBytes(path, new byte[size]);
 		File.SetLastWriteTimeUtc(path, new DateTime(2024, 5, 17, hour, 0, 0, DateTimeKind.Utc));
 	}
+
+	[Fact]
+	public void Cursor_moves_to_the_nearest_remaining_item()
+	{
+		FileEntry[] rows = [.. Enumerable.Range(0, 200_000).Select(i => new FileEntry($"{i}", $"/{i}", false, 0, default))];
+
+		Assert.Equal("5", TabVm.NextAfter(rows, 3, rows[3..5])?.Name);
+		Assert.Equal("2", TabVm.NextAfter(rows, 3, rows[3..])?.Name);
+		// Kdyby čas rostl s druhou mocninou počtu, trvalo by to minuty.
+		Assert.Null(TabVm.NextAfter(rows, 3, rows));
+	}
 }

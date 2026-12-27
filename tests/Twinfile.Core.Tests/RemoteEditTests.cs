@@ -158,4 +158,26 @@ public sealed class RemoteEditTests : IDisposable
 			Assert.Equal(text, reader.ReadToEnd());
 		}
 	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task Lost_connection_after_upload_is_not_a_foreign_change(bool foreignChange)
+	{
+		RemoteEdit edit = await Start();
+		EditorSaves("mine");
+		_remote.OnWritten = _ => _remote.OnFind = () => throw new IOException("spojení spadlo");
+		Assert.Equal(RemoteSave.Saved, await edit.SaveAsync(overwrite: false));
+
+		_remote.OnWritten = _ => { };
+		_remote.OnFind = () => { };
+		if (foreignChange)
+		{
+			_t.Write("server/f.txt", "foreign");
+		}
+		EditorSaves("mine again");
+
+		Assert.Equal(foreignChange ? RemoteSave.Conflict : RemoteSave.Saved, await edit.SaveAsync(overwrite: false));
+		Assert.Equal(foreignChange ? "foreign" : "mine again", _t.Read("server/f.txt"));
+	}
 }

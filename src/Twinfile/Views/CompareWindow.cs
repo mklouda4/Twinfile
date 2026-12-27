@@ -376,9 +376,12 @@ public partial class CompareWindow : Window, IServerWindow
 		}
 		int overwritten = plan.Count(p => p.Action is SyncAction.CopyToRight or SyncAction.CopyToLeft && p.Item is { Left: not null, Right: not null });
 		int deleted = plan.Count(p => p.Action is SyncAction.DeleteLeft or SyncAction.DeleteRight);
+		IReadOnlySet<SyncAction> permanent = SyncRunner.PermanentDeletes(_left, _right, plan);
+		int forever = plan.Count(p => permanent.Contains(p.Action));
 		string text = L.F($"Provést {Format.Count(plan.Count, "akci", "akce", "akcí")}?")
 			+ (overwritten > 0 ? L.F($"\nPřepíše se {Format.Files(overwritten)}.") : "")
-			+ (deleted > 0 ? L.F($"\nSmaže se {Format.Items(deleted)}.") : "");
+			+ (deleted > forever ? L.F($"\nSmaže se {Format.Items(deleted - forever)}.") : "")
+			+ (forever > 0 ? "\n" + L.F($"Smaže se {Format.Items(forever)}, a to natrvalo. Tohle nejde vrátit.") : "");
 		if (!(await Dialogs.ConfirmAsync(this, L.T("Synchronizovat"), text, L.T("Provést"))))
 		{
 			return;
@@ -386,7 +389,7 @@ public partial class CompareWindow : Window, IServerWindow
 		RunButton.IsEnabled = false;
 		try
 		{
-			OperationResult? operationResult = await _jobs.RunAsync(L.T("Synchronizuji složky"), (JobVm job) => SyncRunner.RunAsync(_left, _right, plan, job, job.Token), _left.FileSystem, _right.FileSystem);
+			OperationResult? operationResult = await _jobs.RunAsync(L.T("Synchronizuji složky"), (JobVm job) => SyncRunner.RunAsync(_left, _right, plan, job, job.Token, permanent), _left.FileSystem, _right.FileSystem);
 			if (operationResult is not null)
 			{
 				IReadOnlyList<OperationError> errors = operationResult.Errors;

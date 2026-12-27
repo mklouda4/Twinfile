@@ -44,18 +44,29 @@ public sealed class CopyEngine(Func<FileEntry, FileEntry, CancellationToken, Tas
 
 	private static bool IsInPlace(Location source, FileEntry entry, Location target)
 	{
-		return source.FileSystem == target.FileSystem && target.FileSystem.NameComparer.Equals(entry.Path, target.Child(entry.Name).Path);
+		return IsSameStorage(source.FileSystem, target.FileSystem) && target.FileSystem.NameComparer.Equals(entry.Path, target.Child(entry.Name).Path);
+	}
+
+	private static bool IsSameStorage(IFileSystem a, IFileSystem b)
+	{
+		return a == b || a.StorageId == b.StorageId;
+	}
+
+	/// <summary>
+	/// Dvě spojení na totéž úložiště nahradí jedním. Jinak by se nepoznalo, že zdroj a cíl jsou tentýž soubor,
+	/// a přesun by ho přepsal sebou samým a pak smazal.
+	/// </summary>
+	private static CopyItem WithOneConnection(CopyItem item)
+	{
+		IFileSystem from = item.Source.FileSystem;
+		IFileSystem to = item.TargetDirectory.FileSystem;
+		return from != to && from.CanWrite == to.CanWrite && IsSameStorage(from, to) ? item with { Source = item.Source with { FileSystem = to } } : item;
 	}
 
 	private static async Task<string> CopyNameAsync(FileEntry entry, Location target, CancellationToken ct)
 	{
-		// U složky tečka ve jméně příponu neznamená, u „.gitignore“ taky ne.
-		string stem = entry.IsDirectory ? entry.Name : Path.GetFileNameWithoutExtension(entry.Name);
-		string extension = entry.Name[stem.Length..];
-		if (stem == "")
-		{
-			(stem, extension) = (extension, "");
-		}
+		// U složky tečka ve jméně příponu neznamená.
+		(string stem, string extension) = entry.IsDirectory ? (entry.Name, "") : SplitName(entry.Name);
 		for (int i = 1; ; i++)
 		{
 			string name = stem + L.T(" - kopie") + (i == 1 ? "" : $" ({i})") + extension;
@@ -66,8 +77,16 @@ public sealed class CopyEngine(Func<FileEntry, FileEntry, CancellationToken, Tas
 		}
 	}
 
+	/// <summary>Jméno a přípona. „.gitignore“ je celé jméno, ne přípona.</summary>
+	private static (string Stem, string Extension) SplitName(string name)
+	{
+		string stem = Path.GetFileNameWithoutExtension(name);
+		return stem == "" ? (name, "") : (stem, name[stem.Length..]);
+	}
+
 	public async Task<OperationResult> RunAsync(IReadOnlyList<CopyItem> items, bool move, IProgress<CopyProgress>? progress = null, CancellationToken ct = default(CancellationToken))
 	{
+		items = items.Select(WithOneConnection).ToList();
 		List<OperationError> errors = new List<OperationError>();
 		int skipped = 0;
 		int filesDone = 0;
@@ -224,7 +243,7 @@ public sealed class CopyEngine(Func<FileEntry, FileEntry, CancellationToken, Tas
 						}
 						else
 						{
-							Directory.Delete(d2.Entry.Path, recursive: false);
+							LocalFileSystem.DeleteEmptyDirectory(d2.Entry.Path);
 						}
 					}
 					catch (Exception ex5) when (IsExpected(ex5, ct))
@@ -547,8 +566,7 @@ public sealed class CopyEngine(Func<FileEntry, FileEntry, CancellationToken, Tas
 	{
 		string parent = fs.GetParent(path)!;
 		string name = path[(path.LastIndexOfAny(['/', fs is LocalFileSystem ? Path.DirectorySeparatorChar : '/']) + 1)..];
-		string extension = Path.GetExtension(name);
-		string stem = name[..^extension.Length];
+		(string stem, string extension) = SplitName(name);
 		for (int i = 2; ; i++)
 		{
 			string candidate = fs.Combine(parent, $"{stem} ({i}){extension}");

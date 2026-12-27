@@ -19,7 +19,7 @@ Texty v UI jsou česky přímo v kódu (`L.T("…")`, v XAML `{s:T '…'}`), ang
 
 - Aplikace běží jen jednou (`SingleInstance`), další spuštění předá složku přes pojmenovanou rouru.
 - Terminál na serveru (`SshShell`, `SshPty`) má vlastní spojení se stejným přihlášením jako SFTP. `AttachConnection` jde volat až po `TemplateApplied`.
-- Kopírování na místním disku dělá Windows (`NativeCopy`), malé soubory jdou souběžně. Dotaz na konflikt smí být otevřený jen jeden. Kopie do stejné složky (`CopyEngine.DuplicatesAsync`) se dělá až po potvrzení v UI.
+- Kopírování na místním disku dělá Windows (`NativeCopy`), malé soubory jdou souběžně. Dotaz na konflikt smí být otevřený jen jeden. Dvě spojení na totéž úložiště pozná podle `StorageId`; `Id` neměnit, jsou podle něj uložené štítky. Kopie do stejné složky (`CopyEngine.DuplicatesAsync`) se dělá až po potvrzení v UI.
 - Velikost složky (`FolderSize`) se na pevném disku počítá sama na pozadí (`TabVm.Measure`, na webu `measureFolders` v `js/explorer.js`), jen ve viditelné záložce; vypíná se `Settings.FolderSizes` a web se řídí stejnou volbou. Na síti, v archivu a po vypnutí až po označení. Na serveru by to byl výpis každé podsložky, tam ji ukážou jen Vlastnosti na desktopu.
 - Proměnná `TWINFILE_DATA` spustí samostatnou instanci s vlastním nastavením, hodí se pro měření a zkoušky.
 - SSH.NET v zadané cestě rozbalí odkazy, takže `DeleteFileAsync` i `RenameFileAsync` zasáhnou cíl odkazu. Odkaz se proto maže a přejmenovává přes položku z výpisu složky (`SftpFileSystem.FindListedAsync`).

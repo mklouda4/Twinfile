@@ -18,6 +18,8 @@ public sealed class SftpFileSystem : IFileSystem, IAsyncDisposable
 
 	public string Id => $"sftp:{_options.User}@{_options.Host}:{_options.Port}";
 
+	public string StorageId => $"sftp:{_options.User}@{_options.Host.ToLowerInvariant()}:{_options.Port}";
+
 	public string DisplayName { get; }
 
 	public bool CanWrite => true;

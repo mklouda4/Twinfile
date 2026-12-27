@@ -111,4 +111,42 @@ public sealed class DeleteTests : IDisposable
 		Assert.Equal(["l.txt"], _t.Tree("a"));
 		Assert.Equal(["r.txt"], _t.Tree("b"));
 	}
+
+	[Fact]
+	public async Task Read_only_items_can_be_deleted_but_link_targets_stay()
+	{
+		_t.Write("c/outside.txt", "outside");
+		File.SetAttributes(_t["c/outside.txt"], FileAttributes.ReadOnly);
+		_t.Write("a/f.txt", "f");
+		_t.Write("a/d/sub/g.txt", "g");
+		_t.Link("a/d/link", "c");
+		foreach (string path in new[] { "a/f.txt", "a/d/sub/g.txt", "a/d/sub", "a/d" })
+		{
+			File.SetAttributes(_t[path], File.GetAttributes(_t[path]) | FileAttributes.ReadOnly);
+		}
+		try
+		{
+			await LocalFileSystem.Instance.DeleteAsync([_t["a/f.txt"], _t["a/d"], _t["a/neni.txt"]]);
+
+			Assert.Empty(_t.Tree("a"));
+			Assert.Equal("outside", _t.Read("c/outside.txt"));
+			Assert.True(File.GetAttributes(_t["c/outside.txt"]).HasFlag(FileAttributes.ReadOnly));
+		}
+		finally
+		{
+			File.SetAttributes(_t["c/outside.txt"], FileAttributes.Normal);
+		}
+	}
+
+	[Fact]
+	public void Deleting_without_a_recycle_bin_is_known_in_advance()
+	{
+		CompareItem item = new("f", null, null, "", "", CompareState.Different, null);
+		Location server = _t.At("b", _right);
+
+		Assert.False(RecycleBin.IsAvailable(server));
+		Assert.False(RecycleBin.IsAvailable(new Location(LocalFileSystem.Instance, @"\\server\share")));
+		Assert.Equal([SyncAction.DeleteRight], SyncRunner.PermanentDeletes(_t.At("a", _left), server, [(item, SyncAction.CopyToLeft), (item, SyncAction.DeleteRight)]));
+		Assert.Empty(SyncRunner.PermanentDeletes(_t.At("a", _left), server, [(item, SyncAction.CopyToRight)]));
+	}
 }

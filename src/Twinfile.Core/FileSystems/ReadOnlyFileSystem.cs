@@ -11,6 +11,8 @@ public sealed class ReadOnlyFileSystem(IFileSystem inner) : IFileSystem, IAsyncD
 {
 	public string Id => inner.Id;
 
+	public string StorageId => inner.StorageId;
+
 	public string DisplayName => inner.DisplayName;
 
 	public bool CanWrite => false;

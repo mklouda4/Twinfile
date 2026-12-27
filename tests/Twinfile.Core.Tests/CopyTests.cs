@@ -261,4 +261,35 @@ public sealed class CopyTests : IDisposable
 		Assert.Throws<IOException>(() => CopyEngine.CheckName(LocalFileSystem.Instance, name));
 		Assert.Throws<IOException>(() => CopyEngine.CheckName(new RemoteFileSystem(), name));
 	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task Confirmed_overwrite_replaces_a_read_only_file(bool fromRemote)
+	{
+		_t.Write("a/f.txt", "new");
+		_t.Write("b/f.txt", "old");
+		File.SetAttributes(_t["b/f.txt"], FileAttributes.ReadOnly);
+
+		OperationResult result = await Copying.Run(await Copying.Items(_t.At("a", fromRemote ? new RemoteFileSystem() : null), _t.At("b"), "f.txt"), move: false, ConflictChoice.Overwrite);
+
+		Assert.Empty(result.Errors);
+		Assert.Equal("new", _t.Read("b/f.txt"));
+		Assert.Equal(["f.txt"], _t.Tree("b"));
+	}
+
+	[Theory]
+	[InlineData(".gitignore", ".gitignore (2)")]
+	[InlineData("a.tar.gz", "a.tar (2).gz")]
+	[InlineData("README", "README (2)")]
+	public async Task Kept_file_gets_a_sensible_name(string name, string expected)
+	{
+		_t.Write("a/" + name, "new");
+		_t.Write("b/" + name, "old");
+
+		await Copying.Run(await Copying.Items(_t.At("a"), _t.At("b"), name), move: false, ConflictChoice.KeepBoth);
+
+		Assert.Equal("old", _t.Read("b/" + name));
+		Assert.Equal("new", _t.Read("b/" + expected));
+	}
 }

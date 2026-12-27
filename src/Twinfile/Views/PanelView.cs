@@ -48,7 +48,8 @@ public partial class PanelView : UserControl
 
 	public PanelVm Vm => (PanelVm)DataContext!;
 
-	public event Action<string>? CommandTyped;
+	/// <summary>Předá napsaný text příkazové řádce. Vrátí false, když řádka není vidět.</summary>
+	public Func<string, bool>? CommandTyped { get; set; }
 
 	public event Action? PlaceChanged;
 
@@ -254,9 +255,8 @@ public partial class PanelView : UserControl
 			ShowFilter(FilterBox.Text + text);
 			return;
 		case TypingMode.CommandLine:
-			if (CommandTyped != null)
+			if (CommandTyped?.Invoke(text) == true)
 			{
-				CommandTyped(text);
 				return;
 			}
 			break;

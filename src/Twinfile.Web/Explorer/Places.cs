@@ -142,12 +142,6 @@ public sealed class Places(Servers servers)
         return fs.ArchivePath is { } archive && Path.GetDirectoryName(archive) is { } folder ? [.. Parts(new Location(LocalFileSystem.Instance, folder)), .. parts] : parts;
     }
 
-    /// <summary>Stejné pravidlo jako v desktopu: koš mají jen pevné disky.</summary>
-    public static bool HasRecycleBin(Location location)
-    {
-        return location.FileSystem is LocalFileSystem && RecycleBin.IsSupported && LocalFileSystem.IsOnFixedDisk(location.Path);
-    }
-
     /// <summary>Položky ze stejné složky. Kořen disku ani archivu mezi nimi být nemůže.</summary>
     public async Task<(Location Folder, IReadOnlyList<FileEntry> Entries)> FindAsync(IReadOnlyList<string>? paths, CancellationToken ct)
     {

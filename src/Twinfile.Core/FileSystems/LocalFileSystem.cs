@@ -135,7 +135,7 @@ public sealed class LocalFileSystem : IFileSystem, IAsyncDisposable
 			NativeCopy.Copy(source, temp, onProgress, ct);
 			try
 			{
-				File.Move(temp, target, overwrite: true);
+				Replace(temp, target);
 			}
 			catch
 			{
@@ -144,6 +144,63 @@ public sealed class LocalFileSystem : IFileSystem, IAsyncDisposable
 				throw;
 			}
 		}, ct);
+	}
+
+	/// <summary>Vymění soubor za nový. Přepsání už uživatel potvrdil, takže „jen pro čtení“ mu nebrání.</summary>
+	private static void Replace(string temp, string target)
+	{
+		try
+		{
+			File.Move(temp, target, overwrite: true);
+		}
+		catch (UnauthorizedAccessException) when (IsReadOnly(target))
+		{
+			FileAttributes attributes = File.GetAttributes(target);
+			File.SetAttributes(target, attributes & ~FileAttributes.ReadOnly);
+			try
+			{
+				File.Move(temp, target, overwrite: true);
+			}
+			catch
+			{
+				File.SetAttributes(target, attributes);
+				throw;
+			}
+		}
+	}
+
+	/// <summary>Jen Windows odmítnou takový soubor smazat nebo přepsat, jinde rozhodují práva ke složce.</summary>
+	private static bool IsReadOnly(string path)
+	{
+		return OperatingSystem.IsWindows() && Path.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReadOnly) != 0;
+	}
+
+	/// <summary>Smaže položku i s atributem „jen pro čtení“. Když se smazat nedá, atribut vrátí.</summary>
+	private static void DeleteOne(string path, Action<string> delete)
+	{
+		try
+		{
+			delete(path);
+		}
+		catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && IsReadOnly(path))
+		{
+			FileAttributes attributes = File.GetAttributes(path);
+			File.SetAttributes(path, attributes & ~FileAttributes.ReadOnly);
+			try
+			{
+				delete(path);
+			}
+			catch
+			{
+				File.SetAttributes(path, attributes);
+				throw;
+			}
+		}
+	}
+
+	internal static void DeleteEmptyDirectory(string path)
+	{
+		DeleteOne(path, p => Directory.Delete(p, recursive: false));
 	}
 
 	public Task WriteAsync(string path, Stream content, DateTime? modifiedUtc, CancellationToken ct = default(CancellationToken))
@@ -183,7 +240,7 @@ public sealed class LocalFileSystem : IFileSystem, IAsyncDisposable
 			}
 			if (overwrite)
 			{
-				File.Move(temp, path, overwrite: true);
+				Replace(temp, path);
 			}
 		}
 		catch when (created)
@@ -249,13 +306,25 @@ public sealed class LocalFileSystem : IFileSystem, IAsyncDisposable
 		}, ct);
 	}
 
+	/// <summary>Smaže natrvalo soubory i složky; co mezitím zmizelo, přeskočí.</summary>
+	public async Task DeleteAsync(IReadOnlyCollection<string> paths)
+	{
+		foreach (string path in paths)
+		{
+			if (await FindAsync(path) is { } entry)
+			{
+				await DeleteAsync(entry);
+			}
+		}
+	}
+
 	public Task DeleteAsync(FileEntry entry, CancellationToken ct = default(CancellationToken))
 	{
 		return Task.Run(() =>
 		{
 			if (!entry.IsDirectory)
 			{
-				File.Delete(entry.Path);
+				DeleteOne(entry.Path, File.Delete);
 			}
 			else
 			{
@@ -263,9 +332,42 @@ public sealed class LocalFileSystem : IFileSystem, IAsyncDisposable
 				{
 					DeleteLinksInside(entry.Path);
 				}
-				Directory.Delete(entry.Path, !entry.IsLink);
+				try
+				{
+					Directory.Delete(entry.Path, !entry.IsLink);
+				}
+				catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && OperatingSystem.IsWindows() && ClearReadOnly(entry))
+				{
+					Directory.Delete(entry.Path, !entry.IsLink);
+				}
 			}
 		}, ct);
+	}
+
+	/// <summary>Zruší „jen pro čtení“ u složky a všeho v ní, do odkazů nevstupuje. Vrátí false, když nebylo co měnit.</summary>
+	private static bool ClearReadOnly(FileEntry folder)
+	{
+		List<string> paths = new List<string> { folder.Path };
+		if (!folder.IsLink)
+		{
+			paths.AddRange(new FileSystemEnumerable<string>(folder.Path, (ref FileSystemEntry e) => e.ToFullPath(), new EnumerationOptions
+			{
+				AttributesToSkip = FileAttributes.None,
+				IgnoreInaccessible = true,
+				RecurseSubdirectories = true
+			})
+			{
+				ShouldIncludePredicate = (ref FileSystemEntry e) => (e.Attributes & FileAttributes.ReadOnly) != 0,
+				ShouldRecursePredicate = (ref FileSystemEntry e) => (e.Attributes & FileAttributes.ReparsePoint) == 0
+			});
+		}
+		bool changed = false;
+		foreach (string path in paths.Where(IsReadOnly))
+		{
+			File.SetAttributes(path, File.GetAttributes(path) & ~FileAttributes.ReadOnly);
+			changed = true;
+		}
+		return changed;
 	}
 
 	/// <summary>
@@ -289,7 +391,7 @@ public sealed class LocalFileSystem : IFileSystem, IAsyncDisposable
 			// Bez cíle jde o jiný druh složky (OneDrive, připojený svazek), s tou si poradí Directory.Delete.
 			if (new DirectoryInfo(path).LinkTarget != null)
 			{
-				Directory.Delete(path, recursive: false);
+				DeleteEmptyDirectory(path);
 			}
 		}
 	}

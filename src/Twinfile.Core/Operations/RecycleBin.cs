@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
+using Twinfile.Core.FileSystems;
 using Twinfile.Core.Localization;
 
 namespace Twinfile.Core.Operations;
@@ -34,6 +35,12 @@ public static class RecycleBin
 	}
 
 	public static bool IsSupported => OperatingSystem.IsWindows();
+
+	/// <summary>Koš mají jen pevné disky. Na síti, na serveru ani v archivu není.</summary>
+	public static bool IsAvailable(Location location)
+	{
+		return IsSupported && location.FileSystem is LocalFileSystem && LocalFileSystem.IsOnFixedDisk(location.Path);
+	}
 
 	[DllImport("shell32.dll", CharSet = CharSet.Unicode)]
 	private static extern int SHFileOperationW(ref ShFileOpStruct op);

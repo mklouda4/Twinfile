@@ -23,7 +23,7 @@ public sealed record PathsRequest(string[]? Paths);
 
 public sealed record LanguageRequest(string? Code);
 
-public sealed record AnswerRequest(ConflictChoice Choice, bool All);
+public sealed record AnswerRequest(int Question, ConflictChoice Choice, bool All);
 
 public sealed record ListItem(string Name, bool Dir, long Size, DateTime Time, bool Hidden, bool Link, bool Archive);
 
@@ -123,7 +123,7 @@ public static class ExplorerApi
                 parts = Places.Parts(location),
                 separator = local ? Path.DirectorySeparatorChar : '/',
                 canWrite = location.FileSystem.CanWrite,
-                recycle = Places.HasRecycleBin(location),
+                recycle = RecycleBin.IsAvailable(location),
                 measureAll = local && LocalFileSystem.IsOnFixedDisk(location.Path) && sidebar.FolderSizes,
                 items = entries.Select(e => new ListItem(e.Name, e.IsDirectory, e.Size, e.ModifiedUtc, e.IsHidden, e.IsLink, local && !e.IsDirectory && Archives.TryOpen(e.Path) != null))
             };
@@ -253,7 +253,7 @@ public static class ExplorerApi
             (Location folder, IReadOnlyList<FileEntry> entries) = await places.FindAsync(request.Paths, ct);
             RequireWritable(folder);
             // Bez výslovného souhlasu se nikdy nesmaže natrvalo.
-            if (!request.Permanent && !Places.HasRecycleBin(folder))
+            if (!request.Permanent && !RecycleBin.IsAvailable(folder))
             {
                 throw new ExplorerException(L.T("Tady koš není, položky jde smazat jen natrvalo."));
             }
@@ -337,7 +337,7 @@ public static class ExplorerApi
             return new
             {
                 id = comparisons.Start(left, right, options),
-                leftBin = Places.HasRecycleBin(left), rightBin = Places.HasRecycleBin(right),
+                leftBin = RecycleBin.IsAvailable(left), rightBin = RecycleBin.IsAvailable(right),
                 leftWrite = left.FileSystem.CanWrite, rightWrite = right.FileSystem.CanWrite
             };
         });
@@ -369,7 +369,7 @@ public static class ExplorerApi
 
         api.MapGet("/jobs", (Jobs jobs) => jobs.All());
         api.MapPost("/jobs/{id:int}/answer", (int id, AnswerRequest answer, Jobs jobs) =>
-            Enum.IsDefined(answer.Choice) && jobs.Answer(id, new ConflictDecision(answer.Choice, answer.All)) ? Results.NoContent() : Results.NotFound());
+            Enum.IsDefined(answer.Choice) && jobs.Answer(id, answer.Question, new ConflictDecision(answer.Choice, answer.All)) ? Results.NoContent() : Results.NotFound());
         api.MapPost("/jobs/{id:int}/close", (int id, Jobs jobs) => jobs.Close(id));
     }
 

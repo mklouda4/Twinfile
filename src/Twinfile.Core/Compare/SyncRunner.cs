@@ -11,6 +11,12 @@ namespace Twinfile.Core.Compare;
 
 public static class SyncRunner
 {
+	/// <summary>Strany, na kterých by plán mazal natrvalo, protože tam koš není.</summary>
+	public static IReadOnlySet<SyncAction> PermanentDeletes(Location left, Location right, IEnumerable<(CompareItem Item, SyncAction Action)> plan)
+	{
+		return plan.Select(p => p.Action).Where(a => (a == SyncAction.DeleteLeft && !RecycleBin.IsAvailable(left)) || (a == SyncAction.DeleteRight && !RecycleBin.IsAvailable(right))).ToHashSet();
+	}
+
 	/// <param name="permanent">Strany, na kterých se maže rovnou natrvalo, protože tam koš není a uživatel s tím souhlasil.</param>
 	public static async Task<OperationResult> RunAsync(Location left, Location right, IEnumerable<(CompareItem Item, SyncAction Action)> plan, IProgress<CopyProgress>? progress = null, CancellationToken ct = default(CancellationToken), IReadOnlySet<SyncAction>? permanent = null)
 	{

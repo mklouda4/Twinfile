@@ -17,11 +17,21 @@ public sealed class SftpLinkTests
 
 	private readonly SftpFileSystem _fs;
 
-	public SftpLinkTests()
+	public SftpLinkTests() => _fs = Connect("test", "u");
+
+	private SftpFileSystem Connect(string host, string user)
 	{
 		ISftpClient client = DispatchProxy.Create<ISftpClient, Client>();
 		((Client)(object)client).Server = _server;
-		_fs = new SftpFileSystem(client, new SftpOptions("test", 22, "u", null, null, null), "test");
+		return new SftpFileSystem(client, new SftpOptions(host, 22, user, null, null, null), host);
+	}
+
+	[Fact]
+	public void Two_connections_to_one_server_are_the_same_storage()
+	{
+		Assert.Equal(_fs.StorageId, Connect("TEST", "u").StorageId);
+		Assert.NotEqual(_fs.StorageId, Connect("test", "U").StorageId);
+		Assert.NotEqual(_fs.StorageId, Connect("jiny", "u").StorageId);
 	}
 
 	[Theory]

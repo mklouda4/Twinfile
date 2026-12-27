@@ -223,9 +223,37 @@ public sealed class ExplorerTests : IDisposable
         Assert.Equal("x.txt", asking.GetProperty("conflict").GetProperty("name").GetString());
         Assert.Equal("starý", _t.Read("b/x.txt"));
 
-        (await Client().PostAsJsonAsync($"/api/jobs/{id}/answer", new { choice, all = false })).EnsureSuccessStatusCode();
+        int question = asking.GetProperty("conflict").GetProperty("question").GetInt32();
+        (await Client().PostAsJsonAsync($"/api/jobs/{id}/answer", new { question, choice, all = false })).EnsureSuccessStatusCode();
         await Wait(id, s => s is "done" or "cancelled");
         Assert.Equal(expected, _t.Read("b/x.txt"));
+    }
+
+    [Fact]
+    public async Task Late_answer_from_another_tab_is_not_used_for_the_next_file()
+    {
+        foreach (string name in new[] { "1.txt", "2.txt" })
+        {
+            _t.Write("c/" + name, "nový");
+            _t.Write("b/" + name, "starý");
+        }
+        int id = await Start("copy", new { paths = new[] { _t["c/1.txt"], _t["c/2.txt"] }, target = _t["b"], move = false });
+        int first = Question(await Wait(id, s => s == "asking"));
+        (await Answer(first, "Skip")).EnsureSuccessStatusCode();
+        int second;
+        while ((second = Question(await Wait(id, s => s == "asking"))) == first)
+        {
+            await Task.Delay(20);
+        }
+
+        Assert.Equal(HttpStatusCode.NotFound, (await Answer(first, "Overwrite")).StatusCode);
+        (await Answer(second, "Skip")).EnsureSuccessStatusCode();
+
+        await Wait(id, s => s == "done");
+        Assert.Equal(("starý", "starý"), (_t.Read("b/1.txt"), _t.Read("b/2.txt")));
+
+        static int Question(JsonElement job) => job.GetProperty("conflict").GetProperty("question").GetInt32();
+        Task<HttpResponseMessage> Answer(int question, string choice) => Client().PostAsJsonAsync($"/api/jobs/{id}/answer", new { question, choice, all = false });
     }
 
     [Fact]

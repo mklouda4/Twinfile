@@ -308,14 +308,15 @@ public sealed class GitWindow : Window
 			return;
 		}
 		string what = changes.Count == 1 ? L.F($"Zahodit změny v souboru „{changes[0].Path}“?") : L.F($"Zahodit změny v {Format.Items(changes.Count)}?");
-		string where = RecycleBin.IsSupported ? L.T("Současná podoba souborů skončí v koši.") : L.T("Tohle nejde vrátit.");
+		bool bin = RecycleBin.IsAvailable(new Twinfile.Core.FileSystems.Location(LocalFileSystem.Instance, _root));
+		string where = bin ? L.T("Současná podoba souborů skončí v koši.") : L.T("Tohle nejde vrátit.");
 		if (!await Dialogs.ConfirmAsync(this, L.T("Zahodit změny"), what + "\n" + where, L.T("Zahodit")))
 		{
 			return;
 		}
 		_busy = true;
 		UpdateButtons();
-		await GuardAsync(() => Task.Run(() => GitClient.DiscardAsync(_root, changes, RecycleBin.IsSupported ? RecycleBin.SendAsync : DeleteAsync)));
+		await GuardAsync(() => Task.Run(() => GitClient.DiscardAsync(_root, changes, bin ? RecycleBin.SendAsync : LocalFileSystem.Instance.DeleteAsync)));
 		_busy = false;
 		HashSet<string> unchosen = _rows.Where(r => !r.Chosen).Select(r => r.Change.Path).ToHashSet();
 		string? error = _error.IsVisible ? _error.Text : null;
@@ -331,22 +332,6 @@ public sealed class GitWindow : Window
 			ShowError(error);
 		}
 		Discarded?.Invoke();
-	}
-
-	private static Task DeleteAsync(IReadOnlyCollection<string> paths)
-	{
-		foreach (string path in paths)
-		{
-			if (Directory.Exists(path))
-			{
-				Directory.Delete(path, recursive: true);
-			}
-			else
-			{
-				File.Delete(path);
-			}
-		}
-		return Task.CompletedTask;
 	}
 
 	private async Task ShowCommitAsync(GitCommit commit)

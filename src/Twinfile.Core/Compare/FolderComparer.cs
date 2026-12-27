@@ -54,7 +54,7 @@ public sealed class FolderComparer
 		Task<IReadOnlyList<FileEntry>> rightTask = right.FileSystem.ListAsync(right.Path, ct);
 		await Task.WhenAll(leftTask, rightTask);
 		Dictionary<string, List<FileEntry>> rightByName = new Dictionary<string, List<FileEntry>>((left.FileSystem.NameComparer == StringComparer.Ordinal && right.FileSystem.NameComparer == StringComparer.Ordinal) ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase);
-		foreach (FileEntry entry in rightTask.Result.Where((FileEntry e) => options.IncludeHidden || !e.IsHidden))
+		foreach (FileEntry entry in rightTask.Result)
 		{
 			if (!rightByName.TryGetValue(entry.Name, out var sameName))
 			{
@@ -63,7 +63,7 @@ public sealed class FolderComparer
 			sameName.Add(entry);
 		}
 		List<(FileEntry? Left, FileEntry? Right)> pairs = [];
-		foreach (FileEntry l in leftTask.Result.Where((FileEntry e) => options.IncludeHidden || !e.IsHidden))
+		foreach (FileEntry l in leftTask.Result)
 		{
 			FileEntry? match = null;
 			if (rightByName.TryGetValue(l.Name, out var candidates))
@@ -78,6 +78,11 @@ public sealed class FolderComparer
 			pairs.Add((l, match));
 		}
 		pairs.AddRange(rightByName.Values.SelectMany(v => v).Select(r => ((FileEntry?)null, (FileEntry?)r)));
+		if (!options.IncludeHidden)
+		{
+			// Skrytý soubor, který má na druhé straně viditelný protějšek, zůstane. Jinak by se mlčky přepsal.
+			pairs.RemoveAll(p => p.Left is null or { IsHidden: true } && p.Right is null or { IsHidden: true });
+		}
 		if (prefix == "")
 		{
 			IReadOnlySet<string>? only = options.Only;
@@ -104,7 +109,11 @@ public sealed class FolderComparer
 			}
 			else if (leftEntry.IsDirectory)
 			{
-				if (options.Recursive && !leftEntry.IsLink && !rightEntry.IsLink)
+				if (options.Recursive && (leftEntry.IsLink || rightEntry.IsLink))
+				{
+					result.Add(Item(CompareState.Error, L.T("Odkaz na složku se neporovnává.")));
+				}
+				else if (options.Recursive)
 				{
 					try
 					{

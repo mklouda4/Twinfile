@@ -10,6 +10,9 @@ public interface IFileSystem : IAsyncDisposable
 {
 	string Id { get; }
 
+	/// <summary>Stejné u dvou spojení na totéž úložiště, i když je adresa pokaždé napsaná jinak velkými písmeny.</summary>
+	string StorageId => Id;
+
 	string DisplayName { get; }
 
 	bool CanWrite { get; }

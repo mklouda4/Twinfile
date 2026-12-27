@@ -712,9 +712,10 @@ async function follows() {
       }
       const asking = jobs.find(j => j.state === "asking");
       if (asking) {
-        const { name, sourceSize, sourceTime, targetSize, targetTime } = asking.conflict;
-        // Mezitím mohla odpovědět jiná karta prohlížeče; pak už na odpovědi nezáleží.
-        await api(`jobs/${asking.id}/answer`, await askConflict(name, { size: sourceSize, time: sourceTime }, { size: targetSize, time: targetTime })).catch(() => {});
+        const { question, name, sourceSize, sourceTime, targetSize, targetTime } = asking.conflict;
+        const answer = await askConflict(name, { size: sourceSize, time: sourceTime }, { size: targetSize, time: targetTime });
+        // Mezitím mohla odpovědět jiná karta prohlížeče; číslo dotazu zaručí, že se odpověď nepoužije na jiný soubor.
+        await api(`jobs/${asking.id}/answer`, { ...answer, question }).catch(() => {});
       }
       if (jobs.some(j => j.state === "running" || j.state === "asking")) {
         again = true;

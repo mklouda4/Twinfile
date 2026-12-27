@@ -4,7 +4,7 @@ using Twinfile.Core.Operations;
 
 namespace Twinfile.Web.Explorer;
 
-public sealed record JobConflict(string Name, long SourceSize, DateTime SourceTime, long TargetSize, DateTime TargetTime);
+public sealed record JobConflict(int Question, string Name, long SourceSize, DateTime SourceTime, long TargetSize, DateTime TargetTime);
 
 /// <summary>Stav úlohy pro prohlížeč.</summary>
 public sealed record JobState(int Id, string Title, string State, CopyProgress? Progress, JobConflict? Conflict, int Done, int Skipped, IReadOnlyList<OperationError> Errors, string? Error);
@@ -27,6 +27,7 @@ public sealed class Jobs(IHostApplicationLifetime lifetime, Servers servers) : I
         private (JobConflict Conflict, TaskCompletionSource<ConflictDecision> Answer)? _question;
         private OperationResult? _result;
         private string? _error;
+        private int _lastQuestion;
         private string _state = "running";
 
         public CancellationTokenSource Cancel { get; } = CancellationTokenSource.CreateLinkedTokenSource(stopping);
@@ -46,7 +47,7 @@ public sealed class Jobs(IHostApplicationLifetime lifetime, Servers servers) : I
             TaskCompletionSource<ConflictDecision> answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
             lock (_lock)
             {
-                _question = (new JobConflict(target.Name, source.Size, source.ModifiedUtc, target.Size, target.ModifiedUtc), answer);
+                _question = (new JobConflict(++_lastQuestion, target.Name, source.Size, source.ModifiedUtc, target.Size, target.ModifiedUtc), answer);
             }
             try
             {
@@ -61,11 +62,12 @@ public sealed class Jobs(IHostApplicationLifetime lifetime, Servers servers) : I
             }
         }
 
-        public bool Answer(ConflictDecision decision)
+        /// <summary>Odpověď na dotaz, který už neplatí, se zahodí; mohla by jinak přepsat jiný soubor.</summary>
+        public bool Answer(int question, ConflictDecision decision)
         {
             lock (_lock)
             {
-                return _question?.Answer.TrySetResult(decision) == true;
+                return _question?.Conflict.Question == question && _question.Value.Answer.TrySetResult(decision);
             }
         }
 
@@ -125,7 +127,7 @@ public sealed class Jobs(IHostApplicationLifetime lifetime, Servers servers) : I
         return [.. _jobs.OrderBy(j => j.Key).Select(j => j.Value.Snapshot())];
     }
 
-    public bool Answer(int id, ConflictDecision decision) => _jobs.TryGetValue(id, out Job? job) && job.Answer(decision);
+    public bool Answer(int id, int question, ConflictDecision decision) => _jobs.TryGetValue(id, out Job? job) && job.Answer(question, decision);
 
     /// <summary>Běžící úlohu zruší, hotovou odebere ze seznamu.</summary>
     public void Close(int id)

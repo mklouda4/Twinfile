@@ -22,6 +22,8 @@ public sealed class FtpFileSystem : IFileSystem, IAsyncDisposable
 
 	public string Id => $"{(_options.Encrypted ? "ftps" : "ftp")}:{_options.User}@{_options.Host}:{_options.Port}";
 
+	public string StorageId => $"ftp:{_options.User}@{_options.Host.ToLowerInvariant()}:{_options.Port}";
+
 	public string DisplayName { get; }
 
 	public bool CanWrite => true;

@@ -171,4 +171,33 @@ public sealed class MoveTests : IDisposable
 		Assert.Empty(_t.Tree("a"));
 		Assert.Equal("source", _t.Read("b/f.txt"));
 	}
+
+	[Theory]
+	[InlineData(ConflictChoice.Overwrite)]
+	[InlineData(ConflictChoice.KeepBoth)]
+	public async Task Move_to_the_same_place_over_two_connections_keeps_the_file(ConflictChoice answer)
+	{
+		_t.Write("a/f.txt", "source");
+		_t.Write("a/d/g.txt", "inside");
+
+		OperationResult result = await Copying.Run(await Copying.Items(_t.At("a", new RemoteFileSystem()), _t.At("a", new RemoteFileSystem()), "f.txt", "d"), move: true, answer);
+
+		Assert.Equal(2, result.Errors.Count);
+		Assert.Equal(["d", "d/g.txt", "f.txt"], _t.Tree("a"));
+		Assert.Equal("source", _t.Read("a/f.txt"));
+	}
+
+	[Fact]
+	public async Task Read_only_folder_is_moved_away_between_storages()
+	{
+		_t.Write("a/d/f.txt", "f");
+		File.SetAttributes(_t["a/d/f.txt"], FileAttributes.ReadOnly);
+		new DirectoryInfo(_t["a/d"]).Attributes |= FileAttributes.ReadOnly;
+
+		OperationResult result = await Copying.Run(await Copying.Items(_t.At("a"), _t.At("b", new RemoteFileSystem()), "d"), move: true);
+
+		Assert.Empty(result.Errors);
+		Assert.Empty(_t.Tree("a"));
+		Assert.Equal("f", _t.Read("b/d/f.txt"));
+	}
 }

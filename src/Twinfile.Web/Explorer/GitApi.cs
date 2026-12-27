@@ -124,7 +124,7 @@ public static partial class GitApi
                 throw new ExplorerException(L.T("Tady koš není, položky jde smazat jen natrvalo."));
             }
             (List<GitChange> chosen, _) = await FindChangesAsync(repository, request.Paths, CancellationToken.None);
-            await GitClient.DiscardAsync(repository, chosen, request.Permanent ? DeleteAsync : RecycleBin.SendAsync);
+            await GitClient.DiscardAsync(repository, chosen, request.Permanent ? LocalFileSystem.Instance.DeleteAsync : RecycleBin.SendAsync);
             return Results.NoContent();
         });
 
@@ -224,24 +224,13 @@ public static partial class GitApi
         return new GitCommit(id!, id![..7], parent == null ? [] : [parent], [], "", default, "");
     }
 
-    private static bool HasBin(string root) => Places.HasRecycleBin(new Location(LocalFileSystem.Instance, root));
+    private static bool HasBin(string root) => RecycleBin.IsAvailable(new Location(LocalFileSystem.Instance, root));
 
     private static void RequireSmall(long size)
     {
         if (size > DiffLimit)
         {
             throw new ExplorerException(L.T("Soubor je na porovnání tady moc velký."));
-        }
-    }
-
-    private static async Task DeleteAsync(IReadOnlyCollection<string> paths)
-    {
-        foreach (string path in paths)
-        {
-            if (await LocalFileSystem.Instance.FindAsync(path) is { } entry)
-            {
-                await LocalFileSystem.Instance.DeleteAsync(entry);
-            }
         }
     }
 

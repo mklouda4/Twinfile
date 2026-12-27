@@ -26,6 +26,7 @@ public sealed class RemoteEdit
 
 	private (DateTime, long)? _lastSeen;
 
+	/// <summary>Stav souboru na serveru po posledním nahrání. Null, když se ho nepodařilo zjistit.</summary>
 	private (DateTime, long)? _remote;
 
 	private byte[] _hash;
@@ -80,7 +81,16 @@ public sealed class RemoteEdit
 	public async Task<bool> IsRemoteUnchangedAsync(CancellationToken ct = default)
 	{
 		FileEntry? current = await FileSystem.FindAsync(Entry.Path, ct);
-		return current != null && Stamp(current) == _remote;
+		if (current == null)
+		{
+			return false;
+		}
+		if (_remote != null)
+		{
+			return Stamp(current) == _remote;
+		}
+		await using Stream content = await FileSystem.OpenReadAsync(Entry.Path, ct);
+		return (await SHA256.HashDataAsync(content, ct)).SequenceEqual(_hash);
 	}
 
 	public async Task<RemoteSave> SaveAsync(bool overwrite, CancellationToken ct = default)
@@ -106,8 +116,16 @@ public sealed class RemoteEdit
 		_hash = hash;
 		_uploaded = stamp;
 		_uploadFailed = false;
-		FileEntry? saved = await FileSystem.FindAsync(Entry.Path, ct);
-		_remote = saved == null ? null : Stamp(saved);
+		_remote = null;
+		try
+		{
+			FileEntry? saved = await FileSystem.FindAsync(Entry.Path, ct);
+			_remote = saved == null ? null : Stamp(saved);
+		}
+		catch (Exception ex) when (CopyEngine.IsExpected(ex, ct))
+		{
+			// Nahráno je. Příští uložení pozná cizí změnu podle obsahu.
+		}
 		return RemoteSave.Saved;
 	}
 

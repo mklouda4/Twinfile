@@ -177,4 +177,43 @@ public sealed class CompareAndViewTests : IDisposable
         File.WriteAllText(path, content);
         File.SetLastWriteTimeUtc(path, time);
     }
+
+    [Fact]
+    public async Task Linked_folders_and_hidden_files_are_not_left_out_silently()
+    {
+        Write("L/odkaz/a.txt", "1", TestFolder.Time);
+        Write("cil/b.txt", "1", TestFolder.Time);
+        _t.MakeDirectory("R");
+        _t.Link("R/odkaz", "cil");
+        Write("L/f.txt", "1", TestFolder.Time);
+        Write(OperatingSystem.IsWindows() ? "R/f.txt" : "R/.x", "22", TestFolder.Time);
+        Write("R/.skryty", "1", TestFolder.Time);
+        if (OperatingSystem.IsWindows())
+        {
+            File.SetAttributes(_t["R/f.txt"], FileAttributes.Hidden);
+            File.SetAttributes(_t["R/.skryty"], FileAttributes.Hidden);
+        }
+
+        IReadOnlyList<CompareItem> result = await FolderComparer.CompareAsync(_t.At("L"), _t.At("R"), new CompareOptions { IncludeHidden = false });
+
+        Assert.Equal(["f.txt", "odkaz"], result.Select(i => i.RelativePath).Order());
+        CompareItem link = result.Single(i => i.Name == "odkaz");
+        Assert.Equal(CompareState.Error, link.State);
+        Assert.NotNull(link.Note);
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Equal(CompareState.Different, result.Single(i => i.Name == "f.txt").State);
+        }
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("tajné heslo")]
+    public void Stored_password_can_be_read_back(string password)
+    {
+        if (Twinfile.Core.Storage.Secrets.CanStore)
+        {
+            Assert.Equal(password, Twinfile.Core.Storage.Secrets.Unprotect(Twinfile.Core.Storage.Secrets.Protect(password)));
+        }
+    }
 }
