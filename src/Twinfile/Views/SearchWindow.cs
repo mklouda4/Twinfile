@@ -26,7 +26,7 @@ using Twinfile.Core.Operations;
 
 namespace Twinfile.App.Views;
 
-public partial class SearchWindow : Window
+public partial class SearchWindow : Window, IServerWindow
 {
 	private sealed class Direct(Action<string> action) : IProgress<string>
 	{
@@ -39,6 +39,8 @@ public partial class SearchWindow : Window
 	private readonly AppState _state;
 
 	private readonly Place _place;
+
+	bool IServerWindow.Uses(IFileSystem fs) => _place.Server == fs;
 
 	private CancellationTokenSource? _search;
 

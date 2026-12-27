@@ -31,7 +31,7 @@ using Twinfile.Core.Operations;
 
 namespace Twinfile.App.Views;
 
-public partial class CompareWindow : Window
+public partial class CompareWindow : Window, IServerWindow
 {
 	private readonly AppState _state;
 
@@ -55,6 +55,8 @@ public partial class CompareWindow : Window
 		: this(new AppState(Path.GetTempPath()), new JobList(), new Twinfile.Core.FileSystems.Location(LocalFileSystem.Instance, "/"), new Twinfile.Core.FileSystems.Location(LocalFileSystem.Instance, "/"), new HashSet<string>())
 	{
 	}
+
+	bool IServerWindow.Uses(IFileSystem fs) => _left.FileSystem == fs || _right.FileSystem == fs;
 
 	public CompareWindow(AppState state, JobList jobs, Twinfile.Core.FileSystems.Location left, Twinfile.Core.FileSystems.Location right, IReadOnlySet<string> selected)
 	{
@@ -479,7 +481,7 @@ public partial class CompareWindow : Window
 		RunButton.IsEnabled = false;
 		try
 		{
-			OperationResult operationResult = await _jobs.RunAsync(L.T("Synchronizuji složky"), (JobVm job) => SyncRunner.RunAsync(_left, _right, plan, job, job.Token));
+			OperationResult operationResult = await _jobs.RunAsync(L.T("Synchronizuji složky"), (JobVm job) => SyncRunner.RunAsync(_left, _right, plan, job, job.Token), _left.FileSystem, _right.FileSystem);
 			if ((object)operationResult != null)
 			{
 				IReadOnlyList<OperationError> errors = operationResult.Errors;

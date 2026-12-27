@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Twinfile.Core.FileSystems;
@@ -17,6 +18,12 @@ public sealed class AppState
 	private readonly Dictionary<string, IFileSystem> _archives = new Dictionary<string, IFileSystem>();
 
 	private readonly Dictionary<ConnectionProfile, IFileSystem> _connected = new Dictionary<ConnectionProfile, IFileSystem>();
+
+	/// <summary>Všechna otevřená spojení, i ta, jejichž uložené připojení se mezitím změnilo.</summary>
+	private readonly List<IFileSystem> _servers = new List<IFileSystem>();
+
+	// Připojuje se mimo hlavní vlákno.
+	private readonly Lock _connections = new Lock();
 
 	/// <summary>Náhodné jméno a přístup jen pro vlastníka, aby soubory ze serveru nemohl podvrhnout jiný uživatel.</summary>
 	private readonly Lazy<string> _temp = new Lazy<string>(() => Directory.CreateTempSubdirectory("Twinfile-").FullName);
@@ -56,19 +63,60 @@ public sealed class AppState
 		return _archives[path] = fileSystem;
 	}
 
+	public IReadOnlyList<IFileSystem> Servers
+	{
+		get
+		{
+			lock (_connections)
+			{
+				return _servers.ToArray();
+			}
+		}
+	}
+
+	/// <summary>Příště se připojí znovu. Otevřené záložky zůstanou na starém spojení.</summary>
 	public void Forget(ConnectionProfile profile)
 	{
-		_connected.Remove(profile);
+		lock (_connections)
+		{
+			_connected.Remove(profile);
+		}
+	}
+
+	/// <summary>Otevřené spojení, nebo null.</summary>
+	public IFileSystem? ServerOf(ConnectionProfile profile)
+	{
+		lock (_connections)
+		{
+			return _connected.GetValueOrDefault(profile);
+		}
+	}
+
+	public async Task DisconnectAsync(IFileSystem server)
+	{
+		lock (_connections)
+		{
+			if (!_servers.Remove(server))
+			{
+				return;
+			}
+			foreach (ConnectionProfile profile in _connected.Where(c => c.Value == server).Select(c => c.Key).ToList())
+			{
+				_connected.Remove(profile);
+			}
+		}
+		// Rozloučení se serverem může chvíli trvat.
+		await Task.Run(async () => await server.DisposeAsync());
 	}
 
 	public bool IsConnected(ConnectionProfile profile)
 	{
-		return _connected.ContainsKey(profile);
+		return ServerOf(profile) != null;
 	}
 
 	public async Task<Location> ConnectAsync(ConnectionProfile profile, string? secret, CancellationToken ct)
 	{
-		if (_connected.TryGetValue(profile, out IFileSystem value))
+		if (ServerOf(profile) is { } value)
 		{
 			return new Location(value, (value is SftpFileSystem sftpFileSystem) ? sftpFileSystem.Home : value.Root);
 		}
@@ -76,7 +124,11 @@ public sealed class AppState
 		// Sdílená složka se otevírá jako místní, nic se kvůli ní nedrží.
 		if (profile.Kind != ConnectionKind.Smb)
 		{
-			_connected[profile] = home.FileSystem;
+			lock (_connections)
+			{
+				_connected[profile] = home.FileSystem;
+				_servers.Add(home.FileSystem);
+			}
 		}
 		return home;
 	}

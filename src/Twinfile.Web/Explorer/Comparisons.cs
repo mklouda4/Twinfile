@@ -134,7 +134,7 @@ public sealed class Comparisons(IHostApplicationLifetime lifetime)
         {
             throw new ExplorerException(L.T("Tady koš není, položky jde smazat jen natrvalo."));
         }
-        return jobs.Start(L.T("Synchronizuji složky"), (progress, _, stop) => SyncRunner.RunAsync(comparison.Left, comparison.Right, plan, progress, stop, permanent));
+        return jobs.Start(L.T("Synchronizuji složky"), (progress, _, stop) => SyncRunner.RunAsync(comparison.Left, comparison.Right, plan, progress, stop, permanent), comparison.Left.FileSystem, comparison.Right.FileSystem);
     }
 
     public async Task<DiffResult> DiffAsync(int id, int index, bool ignoreSpace, CancellationToken ct)

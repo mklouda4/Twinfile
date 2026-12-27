@@ -7,16 +7,20 @@ using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Twinfile.App.Services;
+using Twinfile.Core.FileSystems;
 using Twinfile.Core.Localization;
 using Twinfile.Core.Operations;
 
 namespace Twinfile.App.ViewModels;
 
-public sealed partial class JobVm(string title) : ObservableObject, IProgress<CopyProgress>
+public sealed partial class JobVm(string title, params IReadOnlyList<IFileSystem> uses) : ObservableObject, IProgress<CopyProgress>
 {
 	private readonly CancellationTokenSource _cts = new CancellationTokenSource();
 
 	public string Title => title;
+
+	/// <summary>Souborové systémy, se kterými úloha pracuje. Do jejího konce se nesmí odpojit.</summary>
+	public IReadOnlyList<IFileSystem> Uses => uses;
 
 	public CancellationToken Token => _cts.Token;
 

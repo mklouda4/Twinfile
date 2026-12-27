@@ -19,6 +19,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\Twinfile.Web.Tests\FakeS3.cs" Link="FakeS3.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\Twinfile\Twinfile.csproj" />
   </ItemGroup>
 

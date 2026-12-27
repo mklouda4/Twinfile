@@ -9,7 +9,7 @@ public sealed record PinnedFolder(string Name, string Path, bool Own);
 public sealed record SectionView(string Name, bool Own, IReadOnlyList<PinnedFolder> Folders);
 
 /// <summary>Server bez tajných údajů; heslo se do prohlížeče nikdy neposílá.</summary>
-public sealed record ServerView(string Name, ConnectionKind Kind, bool Own, string Address, int Port, string User, string? PrivateKeyPath, string Region, bool Remembered);
+public sealed record ServerView(string Name, ConnectionKind Kind, bool Own, string Address, int Port, string User, string? PrivateKeyPath, string Region, bool Remembered, bool Connected = false);
 
 public sealed record SidebarView(IReadOnlyList<PinnedFolder> Pinned, IReadOnlyList<SectionView> Sections, IReadOnlyList<ServerView> Servers, bool CanRemember);
 

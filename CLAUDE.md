@@ -23,6 +23,7 @@ Texty v UI jsou česky přímo v kódu (`L.T("…")`, v XAML `{s:T '…'}`), ang
 - Kopírování na místním disku dělá Windows (`NativeCopy`), malé soubory jdou souběžně. Dotaz na konflikt smí být otevřený jen jeden.
 - Proměnná `TWINFILE_DATA` spustí samostatnou instanci s vlastním nastavením, hodí se pro měření a zkoušky.
 - SSH.NET v zadané cestě rozbalí odkazy, takže `DeleteFileAsync` i `RenameFileAsync` zasáhnou cíl odkazu. Odkaz se proto maže a přejmenovává přes položku z výpisu složky (`SftpFileSystem.FindListedAsync`).
+- Server se odpojí, když ho nikdo nepoužívá (`MainWindow.ReleaseServersAsync`, na webu tlačítkem přes `Servers.DisconnectAsync`). Každá nová úloha proto musí v `JobList.RunAsync` / `Jobs.Start` uvést souborové systémy, se kterými pracuje, a okno nad složkou `IServerWindow`.
 - `RemoteEdit` přepisuje soubor na SFTP přímo (`OverwriteAsync`), aby zůstala práva, vlastník i odkaz.
 - Web nastavení desktopu (`settings.json`) jen čte, vlastní připnutí, sekce a servery má v `web.json` (`Explorer/Sidebar.cs`). Připojení drží `Explorer/Servers.cs`, cesta na serveru je `Jméno|/složka`; S3 v testech zastupuje `FakeS3`.
 - `GitClient.StatusAsync` drží otevřenou cestu, git jinak na připojeném disku vrací skutečné umístění a značky v seznamu chybí.

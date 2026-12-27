@@ -86,6 +86,11 @@
                     ToolTip.Tip="{s:T 'O složku výš (Backspace)'}"
                     AutomationProperties.Name="{s:T 'O složku výš'}" />
           </StackPanel>
+          <Button x:Name="DisconnectButton"
+                  Classes="flat"
+                  DockPanel.Dock="Right"
+                  Content="{s:T 'Odpojit'}"
+                  IsVisible="{Binding Tab.IsOnServer, FallbackValue=False}" />
           <TextBox x:Name="Address"
                    Text="{Binding Tab.PathText, Mode=OneWay, FallbackValue=''}"
                    KeyDown="OnAddressKey"

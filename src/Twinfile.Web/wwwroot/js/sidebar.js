@@ -5,9 +5,9 @@ const same = (a, b) => a.includes("|") || b.includes("|") ? a === b : a.replace(
 const cancel = () => ({ label: t("Zrušit"), value: "" });
 
 export class Sidebar {
-  /** open(cesta) otevře složku v aktivním panelu, changed() překreslí strom. */
-  constructor(places, view, open, changed) {
-    Object.assign(this, { places, view, open, changed });
+  /** open(cesta) otevře složku v aktivním panelu, changed() překreslí strom, leave(jméno) přesune panely ze serveru jinam. */
+  constructor(places, view, open, changed, leave) {
+    Object.assign(this, { places, view, open, changed, leave });
   }
 
   async send(path, body) {
@@ -34,6 +34,7 @@ export class Sidebar {
     return {
       name: server.name, path: smb ? server.address : server.name + "|/", icon: smb ? "network" : "server", prepare: connect, enter,
       menu: () => [{ label: t("Připojit"), icon: "log-in", run: enter },
+        ...(!smb && server.connected ? [{ label: t("Odpojit"), icon: "log-out", run: () => guard(() => this.disconnect(server.name)) }] : []),
         ...(server.own ? [{ label: t("Upravit…"), icon: "pencil", run: () => guard(() => this.editServer(server)) }, { label: t("Odebrat"), icon: "trash-2", run: () => guard(() => this.removeServer(server)) }] : [this.foreign()])]
     };
   }
@@ -175,7 +176,11 @@ export class Sidebar {
         }
         clearTimeout(waiting);
         document.querySelector(".toast")?.remove();
-        if (result.path) return result.path;
+        if (result.path) {
+          const server = this.view.servers.find(s => s.name === name);
+          if (server) server.connected = true;
+          return result.path;
+        }
         if (result.fingerprint) {
           const answer = await ask({
             title: result.changed ? t("Změněný klíč serveru") : t("Neznámý server"),
@@ -195,6 +200,28 @@ export class Sidebar {
     } finally {
       clearTimeout(waiting);
     }
+  }
+
+  /** Jméno serveru, na kterém složka leží, nebo null. */
+  serverOf(path) { return this.view.servers.find(s => path.startsWith(s.name + "|"))?.name ?? null; }
+
+  /** Ukončí spojení. Uložené heslo zůstává. */
+  async disconnect(name) {
+    const { busy } = await api("server/disconnect", { name });
+    if (busy.length) {
+      const answer = await ask({
+        title: t("Odpojit „{0}“?", name), content: [el("p", {}, t("Přeruší se rozpracované úlohy:")), el("ul", {}, ...busy.map(b => el("li", {}, b)))],
+        buttons: [{ label: t("Odpojit"), value: "ok", kind: "danger" }, { ...cancel(), focus: true }]
+      });
+      if (answer !== "ok") return;
+    }
+    // Panely odejdou dřív, jinak by se po přerušené úloze načetly znovu a server zase připojily.
+    await this.leave(name);
+    if (busy.length) await api("server/disconnect", { name, force: true });
+    const server = this.view.servers.find(s => s.name === name);
+    if (server) server.connected = false;
+    this.changed();
+    toast(t("Server „{0}“ je odpojený.", name));
   }
 
   /** Když akce narazí na nepřipojený server, připojí se a zkusí ji znovu. */

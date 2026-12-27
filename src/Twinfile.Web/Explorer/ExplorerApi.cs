@@ -39,6 +39,12 @@ public static class ExplorerApi
 
     private const int PreviewLimit = 16 * 1024 * 1024;
 
+    private static SidebarView View(Sidebar sidebar, Servers servers)
+    {
+        SidebarView view = sidebar.View();
+        return view with { Servers = [.. view.Servers.Select(s => s with { Connected = servers.IsConnected(s.Name) })] };
+    }
+
     public static void MapExplorer(this WebApplication app)
     {
         ConcurrentDictionary<string, string[]> downloads = new();
@@ -68,8 +74,8 @@ public static class ExplorerApi
 
         api.MapGet("/places", () => Task.Run(Places.All));
 
-        api.MapGet("/sidebar", (Sidebar sidebar) => sidebar.View());
-        api.MapPost("/sidebar/pin", (PinRequest request, Sidebar sidebar, Places places) =>
+        api.MapGet("/sidebar", (Sidebar sidebar, Servers servers) => View(sidebar, servers));
+        api.MapPost("/sidebar/pin", (PinRequest request, Sidebar sidebar, Servers servers, Places places) =>
         {
             string path = request.Path ?? "";
             if (request.Pinned)
@@ -78,31 +84,32 @@ public static class ExplorerApi
                 path = Places.Format(folder.FileSystem, folder.Path);
             }
             sidebar.Pin(path, request.Section, request.Pinned);
-            return sidebar.View();
+            return View(sidebar, servers);
         });
-        api.MapPost("/sidebar/section", (SectionRequest request, Sidebar sidebar) =>
+        api.MapPost("/sidebar/section", (SectionRequest request, Sidebar sidebar, Servers servers) =>
         {
             sidebar.SaveSection(request);
-            return sidebar.View();
+            return View(sidebar, servers);
         });
-        api.MapPost("/sidebar/section/remove", (SectionRequest request, Sidebar sidebar) =>
+        api.MapPost("/sidebar/section/remove", (SectionRequest request, Sidebar sidebar, Servers servers) =>
         {
             sidebar.RemoveSection(request.Name);
-            return sidebar.View();
+            return View(sidebar, servers);
         });
         api.MapPost("/server", (ServerRequest request, Sidebar sidebar, Servers servers) =>
         {
             sidebar.SaveServer(request);
             servers.Forget(request.Original);
-            return sidebar.View();
+            return View(sidebar, servers);
         });
-        api.MapPost("/server/remove", (ServerRequest request, Sidebar sidebar, Servers servers) =>
+        api.MapPost("/server/remove", async (ServerRequest request, Sidebar sidebar, Servers servers, CancellationToken ct) =>
         {
             sidebar.RemoveServer(request.Name);
-            servers.Forget(request.Name);
-            return sidebar.View();
+            await servers.DisconnectAsync(new DisconnectRequest(request.Name, true), ct);
+            return View(sidebar, servers);
         });
         api.MapPost("/server/connect", (ConnectRequest request, Servers servers, CancellationToken ct) => servers.ConnectAsync(request, ct));
+        api.MapPost("/server/disconnect", (DisconnectRequest request, Servers servers, CancellationToken ct) => servers.DisconnectAsync(request, ct));
 
         api.MapGet("/list", async (string? path, Places places, CancellationToken ct) =>
         {
@@ -174,13 +181,18 @@ public static class ExplorerApi
             return new { id };
         });
 
-        api.MapGet("/download/{id}", async (string id, Places places, HttpContext context, CancellationToken ct) =>
+        api.MapGet("/download/{id}", async (string id, Places places, Servers servers, HttpContext context, CancellationToken ct) =>
         {
             if (!downloads.TryGetValue(id, out string[]? paths))
             {
                 return Results.NotFound();
             }
             (Location folder, IReadOnlyList<FileEntry> entries) = await places.FindAsync(paths, ct);
+            Servers.Work work = servers.Use(L.F($"Stahuji {What(entries)}"), ct, folder.FileSystem);
+            // Odpojení serveru stahování přeruší; prohlížeč pozná, že soubor není celý.
+            context.Response.RegisterForDispose(work.Token.Register(context.Abort));
+            context.Response.RegisterForDispose(work);
+            ct = work.Token;
             if (entries is [{ IsDirectory: false } file])
             {
                 Stream stream = await folder.FileSystem.OpenReadAsync(file.Path, ct);
@@ -214,7 +226,7 @@ public static class ExplorerApi
                 throw new ExplorerException(L.T("Cílová složka neexistuje."));
             }
             string title = request.Move ? L.F($"Přesouvám {What(entries)}") : L.F($"Kopíruji {What(entries)}");
-            return new { id = jobs.Start(title, (progress, ask, stop) => new CopyEngine(ask).RunAsync(CopyEngine.Items(from, entries, target), request.Move, progress, stop)) };
+            return new { id = jobs.Start(title, (progress, ask, stop) => new CopyEngine(ask).RunAsync(CopyEngine.Items(from, entries, target), request.Move, progress, stop), from.FileSystem, target.FileSystem) };
         });
 
         api.MapPost("/delete", async (DeleteRequest request, Places places, Jobs jobs, CancellationToken ct) =>
@@ -226,7 +238,7 @@ public static class ExplorerApi
             {
                 throw new ExplorerException(L.T("Tady koš není, položky jde smazat jen natrvalo."));
             }
-            return new { id = jobs.Start(L.F($"Mažu {What(entries)}"), (_, _, stop) => DeleteAsync(folder.FileSystem, entries, request.Permanent, stop)) };
+            return new { id = jobs.Start(L.F($"Mažu {What(entries)}"), (_, _, stop) => DeleteAsync(folder.FileSystem, entries, request.Permanent, stop), folder.FileSystem) };
         });
 
         api.MapPost("/folder", async (NameRequest request, Places places, CancellationToken ct) =>
@@ -274,7 +286,7 @@ public static class ExplorerApi
         });
 
         // Tělo je přímo obsah souboru, takže se nikam neukládá dvakrát a na velikosti nezáleží.
-        api.MapPost("/upload", async (string path, string name, UploadMode mode, DateTimeOffset? time, Places places, HttpRequest request, CancellationToken ct) =>
+        api.MapPost("/upload", async (string path, string name, UploadMode mode, DateTimeOffset? time, Places places, Servers servers, HttpRequest request, CancellationToken ct) =>
         {
             if (request.HttpContext.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit)
             {
@@ -282,7 +294,15 @@ public static class ExplorerApi
             }
             Location target = places.Parse(path);
             RequireWritable(target);
-            await Uploads.WriteAsync(target, name, mode, time?.UtcDateTime, request.Body, ct);
+            using Servers.Work work = servers.Use(L.F($"Nahrávám „{name}“"), ct, target.FileSystem);
+            try
+            {
+                await Uploads.WriteAsync(target, name, mode, time?.UtcDateTime, request.Body, work.Token);
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                throw new ExplorerException(L.T("Server byl odpojený."));
+            }
             return Results.NoContent();
         });
 

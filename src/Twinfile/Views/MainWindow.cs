@@ -240,7 +240,13 @@ public partial class MainWindow : Window
 		array = new PanelView[2] { Left, Right };
 		for (int i = 0; i < array.Length; i++)
 		{
-			array[i].PlaceChanged += CommandBar.UpdatePrompt;
+			PanelView view = array[i];
+			view.PlaceChanged += CommandBar.UpdatePrompt;
+			view.Vm.TabClosed += (TabVm tab) => mainWindow.ReleaseServers(tab.Place.Server);
+			view.DisconnectButton.Click += async (object? _, RoutedEventArgs _) =>
+			{
+				await mainWindow.GuardAsync(() => mainWindow.DisconnectTabAsync(view));
+			};
 		}
 		SearchButton.Click += async (object? _, RoutedEventArgs _) =>
 		{
@@ -282,6 +288,7 @@ public partial class MainWindow : Window
 			if (e.Action == NotifyCollectionChangedAction.Remove)
 			{
 				mainWindow.RefreshDrives();
+				mainWindow.ReleaseServers();
 			}
 		};
 		L.Changed += OnLanguageChanged;
@@ -470,7 +477,7 @@ public partial class MainWindow : Window
 
 	private void UpdateTips()
 	{
-		(Control, string)[] array = new (Control, string)[10]
+		(Control, string)[] array = new (Control, string)[]
 		{
 			(SidebarButton, "sidebar"),
 			(LayoutButton, "layout"),
@@ -480,6 +487,8 @@ public partial class MainWindow : Window
 			(PackButton, "pack"),
 			(TerminalButton, "terminal"),
 			(ConnectButton, "connect"),
+			(Left.DisconnectButton, "disconnect"),
+			(Right.DisconnectButton, "disconnect"),
 			(HiddenButton, "hidden"),
 			(SettingsButton, "settings")
 		};
@@ -619,7 +628,9 @@ public partial class MainWindow : Window
 				Tag = c,
 				FontWeight = FontWeight.Normal
 			};
-			AddMenu(treeViewItem8, (L.T("Připojit"), () => ConnectAsync(_active, c, null)), (L.T("Upravit…"), () => EditConnectionAsync(c)), (L.T("Odebrat"), () => RemoveConnectionAsync(c)));
+			AddMenu(treeViewItem8, (L.T("Připojit"), () => ConnectAsync(_active, c, null)), (L.T("Odpojit"), () => DisconnectAsync(c)), (L.T("Upravit…"), () => EditConnectionAsync(c)), (L.T("Odebrat"), () => RemoveConnectionAsync(c)));
+			MenuItem disconnect = (MenuItem)treeViewItem8.ContextMenu!.Items[1]!;
+			treeViewItem8.ContextMenu.Opening += (_, _) => disconnect.IsVisible = _state.IsConnected(c);
 			treeViewItem7.Items.Add(treeViewItem8);
 		}
 		treeViewItem7.Items.Add(new TreeViewItem
@@ -992,6 +1003,8 @@ public partial class MainWindow : Window
 			return PackAsync;
 		case "connect":
 			return NewConnectionAsync;
+		case "disconnect":
+			return () => DisconnectTabAsync(panel);
 		case "placesLeft":
 			return Do(Left.OpenPlaces);
 		case "placesRight":
@@ -1233,7 +1246,7 @@ public partial class MainWindow : Window
 		{
 			path = await _state.MaterializeAsync(fs, entry, job.Token);
 			return new OperationResult(1, 0, Array.Empty<OperationError>());
-		})) != null)
+		}, fs)) != null)
 		{
 			return path;
 		}
@@ -1340,7 +1353,7 @@ public partial class MainWindow : Window
 		{
 			return;
 		}
-		OperationResult result = await RunCopyAsync(move ? L.F($"Přesouvám {what} → {target}") : L.F($"Kopíruji {what} → {target}"), (CopyEngine engine, JobVm job) => engine.RunAsync(CopyEngine.Items(from, entries, to), move, job, job.Token));
+		OperationResult result = await RunCopyAsync(move ? L.F($"Přesouvám {what} → {target}") : L.F($"Kopíruji {what} → {target}"), (CopyEngine engine, JobVm job) => engine.RunAsync(CopyEngine.Items(from, entries, to), move, job, job.Token), from.FileSystem, to.FileSystem);
 		if (move && (object)result != null)
 		{
 			IReadOnlyList<OperationError> errors = result.Errors;
@@ -1376,10 +1389,10 @@ public partial class MainWindow : Window
 		}
 	}
 
-	private Task<OperationResult?> RunCopyAsync(string title, Func<CopyEngine, JobVm, Task<OperationResult>> run)
+	private Task<OperationResult?> RunCopyAsync(string title, Func<CopyEngine, JobVm, Task<OperationResult>> run, params IReadOnlyList<IFileSystem> uses)
 	{
 		CopyEngine engine = new CopyEngine((FileEntry source, FileEntry target, CancellationToken _) => Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => Dialogs.ConflictAsync(this, source, target)));
-		return _jobs.RunAsync(title, (JobVm job) => run(engine, job));
+		return _jobs.RunAsync(title, (JobVm job) => run(engine, job), uses);
 	}
 
 	private async Task ShowErrorsAsync(OperationResult? result)
@@ -1442,7 +1455,7 @@ public partial class MainWindow : Window
 				result2 = new OperationResult(entries.Count - errors.Count, 0, errors);
 			}
 			return result2;
-		});
+		}, fs);
 		await tab.ReloadAsync(next);
 		await RefreshAsync();
 		await ShowErrorsAsync(result);
@@ -1520,7 +1533,7 @@ public partial class MainWindow : Window
 		OperationResult result = null;
 		try
 		{
-			result = await RunCopyAsync(L.F($"Balím {name}"), (CopyEngine engine, JobVm job) => engine.RunAsync(CopyEngine.Items(tab.Location, entries, new Twinfile.Core.FileSystems.Location(zip, "/")), move: false, job, job.Token));
+			result = await RunCopyAsync(L.F($"Balím {name}"), (CopyEngine engine, JobVm job) => engine.RunAsync(CopyEngine.Items(tab.Location, entries, new Twinfile.Core.FileSystems.Location(zip, "/")), move: false, job, job.Token), tab.FileSystem);
 		}
 		finally
 		{
@@ -1662,7 +1675,7 @@ public partial class MainWindow : Window
 		{
 			string what = drag.Entries.Count == 1 ? "„" + drag.Entries[0].Name + "“" : Format.Items(drag.Entries.Count);
 			Twinfile.Core.FileSystems.Location target = new Twinfile.Core.FileSystems.Location(LocalFileSystem.Instance, folder);
-			OperationResult? result = await RunCopyAsync(L.F($"Připravuji {what}"), (CopyEngine engine, JobVm job) => engine.RunAsync(CopyEngine.Items(drag.Source, drag.Entries, target), move: false, job, job.Token));
+			OperationResult? result = await RunCopyAsync(L.F($"Připravuji {what}"), (CopyEngine engine, JobVm job) => engine.RunAsync(CopyEngine.Items(drag.Source, drag.Entries, target), move: false, job, job.Token), drag.Source.FileSystem);
 			if (result == null)
 			{
 				throw new OperationCanceledException();
@@ -1727,6 +1740,7 @@ public partial class MainWindow : Window
 		{
 			await RefreshAsync();
 		};
+		compareWindow.Closed += (_, _) => ReleaseServers();
 		compareWindow.Show(this);
 		await compareWindow.CompareAsync();
 	}
@@ -1815,6 +1829,7 @@ public partial class MainWindow : Window
 		{
 			await GuardAsync(() => ViewFileAsync(fs, entry));
 		};
+		searchWindow.Closed += (_, _) => ReleaseServers();
 		searchWindow.Show(this);
 		return Task.CompletedTask;
 	}
@@ -1835,6 +1850,10 @@ public partial class MainWindow : Window
 				Header = c.Name.Replace("_", "__") + " (" + c.Kind.ToString().ToUpperInvariant() + ")"
 			};
 			menuItem.Items.Add(Item(L.T("Připojit"), () => ConnectAsync(panel, c, null)));
+			if (_state.IsConnected(c))
+			{
+				menuItem.Items.Add(Item(L.T("Odpojit"), () => DisconnectAsync(c)));
+			}
 			menuItem.Items.Add(Item(L.T("Upravit…"), () => EditConnectionAsync(c)));
 			menuItem.Items.Add(Item(L.T("Odebrat"), () => RemoveConnectionAsync(c)));
 			menuFlyout.Items.Add(menuItem);
@@ -1898,16 +1917,30 @@ public partial class MainWindow : Window
 				profile.ProtectedSecret = Secrets.Protect(item2);
 			}
 			_state.Forget(profile);
+			ReleaseServers();
 			_state.Save();
 			BuildTree();
 		}
+	}
+
+	private async Task<bool> DisconnectAsync(ConnectionProfile profile)
+	{
+		return _state.ServerOf(profile) is not { } server || await DisconnectAsync(server);
+	}
+
+	private Task DisconnectTabAsync(PanelView panel)
+	{
+		return panel.Vm.Tab?.Place.Server is { } server ? DisconnectAsync(server) : Task.CompletedTask;
 	}
 
 	private async Task RemoveConnectionAsync(ConnectionProfile profile)
 	{
 		if (await Dialogs.ConfirmAsync(this, L.T("Odebrat připojení"), L.F($"Odebrat uložené připojení „{profile.Name}“?"), L.T("Odebrat")))
 		{
-			_state.Forget(profile);
+			if (!await DisconnectAsync(profile))
+			{
+				return;
+			}
 			_state.Settings.Connections.Remove(profile);
 			_state.Save();
 			BuildTree();
@@ -1944,6 +1977,7 @@ public partial class MainWindow : Window
 		}
 		while (true)
 		{
+			_holdServers++;
 			try
 			{
 				CancellationTokenSource timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30L));
@@ -1970,6 +2004,10 @@ public partial class MainWindow : Window
 				}
 				profile.HostFingerprint = ex.Fingerprint;
 				_state.Save();
+			}
+			finally
+			{
+				_holdServers--;
 			}
 		}
 	}
@@ -2234,7 +2272,7 @@ public partial class MainWindow : Window
 		}
 		Twinfile.Core.FileSystems.Location root = new Twinfile.Core.FileSystems.Location(fs, fs.Root);
 		IReadOnlyList<FileEntry> entries = await fs.ListAsync(root.Path);
-		OperationResult result = await RunCopyAsync(L.F($"Rozbaluji {archive.Name}"), (CopyEngine engine, JobVm job) => engine.RunAsync(CopyEngine.Items(root, entries, target), move: false, job, job.Token));
+		OperationResult result = await RunCopyAsync(L.F($"Rozbaluji {archive.Name}"), (CopyEngine engine, JobVm job) => engine.RunAsync(CopyEngine.Items(root, entries, target), move: false, job, job.Token), target.FileSystem);
 		await tab.ReloadAsync(folder);
 		await ShowErrorsAsync(result);
 	}

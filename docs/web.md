@@ -15,6 +15,7 @@ Otevře v prohlížeči správce se dvěma panely: disky, síťová sdílení (`
 - Skryté soubory (`Ctrl+H`) se standardně neukazují ani neporovnávají, stejně jako v desktopu.
 - Vlastní rychlý přístup: špendlík v adresním řádku, pravé tlačítko na složce nebo „…“ ve stromu připne složku do Rychlého přístupu či vlastní sekce.
 - Servery SFTP, SMB a S3 se přidávají ve stromu u skupiny Servery. Cesta na serveru se píše `Jméno|/složka`, sdílená složka se otevírá přímo jako `\\server\sdílení`. U SFTP se při prvním připojení potvrzuje otisk klíče. Uložená hesla šifruje Windows pro aktuální účet a do prohlížeče se neposílají.
+- Server odpojí tlačítko vedle cesty nebo Odpojit v nabídce serveru; panely se vrátí do domovské složky. Když se serverem zrovna něco pracuje, web se nejdřív zeptá. Zavření stránky v prohlížeči server neodpojí.
 - Připnuté složky, sekce a servery z desktopu jsou vidět i tady, ale upravují se v desktopu. Co přidáš na webu, je v `%APPDATA%\Twinfile\web.json` a desktop to neukazuje.
 - Jazyk (čeština, angličtina) se přepíná vpravo nahoře a pamatuje si ho prohlížeč.
 

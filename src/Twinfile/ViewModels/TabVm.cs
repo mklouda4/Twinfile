@@ -42,7 +42,7 @@ public sealed partial class TabVm : ObservableObject, IDisposable
 	private FileEntry[] _sorted = Array.Empty<FileEntry>();
 
 	[ObservableProperty]
-	[NotifyPropertyChangedFor(nameof(Title), nameof(PathText))]
+	[NotifyPropertyChangedFor(nameof(Title), nameof(PathText), nameof(IsOnServer))]
 	public partial Place Place { get; private set; }
 
 	[ObservableProperty]
@@ -81,6 +81,8 @@ public sealed partial class TabVm : ObservableObject, IDisposable
 	public IFileSystem FileSystem => Location.FileSystem;
 
 	public string PathText => Place.Display;
+
+	public bool IsOnServer => Place.Server != null;
 
 	public bool HasParent
 	{
@@ -172,6 +174,25 @@ public sealed partial class TabVm : ObservableObject, IDisposable
 			_reloadTimer.Stop();
 			await ReloadAsync();
 		};
+	}
+
+	/// <summary>Server je otevřený v záložce, nebo se na něj jde vrátit přes Zpět a Vpřed.</summary>
+	public bool Uses(IFileSystem server)
+	{
+		return _back.Concat(_forward).Prepend(Place).Any((Place p) => p.Server == server);
+	}
+
+	/// <summary>Zpět a Vpřed přestanou nabízet odpojený server.</summary>
+	public void Forget(IFileSystem server)
+	{
+		foreach (Stack<Place> history in new[] { _back, _forward })
+		{
+			List<Place> kept = history.Where((Place p) => p.Server != server).Reverse().ToList();
+			history.Clear();
+			kept.ForEach(history.Push);
+		}
+		OnPropertyChanged(nameof(CanBack));
+		OnPropertyChanged(nameof(CanForward));
 	}
 
 	public TagColor? TagOf(FileEntry e)

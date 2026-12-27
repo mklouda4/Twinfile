@@ -24,6 +24,10 @@ public sealed partial class PanelVm(AppState state) : ObservableObject
 
 	public AppState State => state;
 
+	public event Action<TabVm>? TabClosed;
+
+	private static Place Home => new Place(new Location(LocalFileSystem.Instance, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)));
+
 	public List<string> SavedPaths => (from p in Tabs.Select((TabVm t) => t.Place).Select((Place p) =>
 		{
 			while (true)
@@ -48,7 +52,7 @@ public sealed partial class PanelVm(AppState state) : ObservableObject
 		}
 		if (Tabs.Count == 0)
 		{
-			await AddTabAsync(new Place(new Location(LocalFileSystem.Instance, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile))));
+			await AddTabAsync(Home);
 		}
 		Tab = Tabs[0];
 	}
@@ -78,6 +82,11 @@ public sealed partial class PanelVm(AppState state) : ObservableObject
 
 	public void CloseTab(TabVm tab)
 	{
+		// Panel bez záložky být nemůže, místo serveru se proto ukáže domovská složka.
+		if (Tabs.Count == 1 && tab.IsOnServer)
+		{
+			_ = AddTabAsync(Home);
+		}
 		if (Tabs.Count != 1)
 		{
 			int num = Tabs.IndexOf(tab);
@@ -87,6 +96,19 @@ public sealed partial class PanelVm(AppState state) : ObservableObject
 			}
 			Tabs.Remove(tab);
 			tab.Dispose();
+			TabClosed?.Invoke(tab);
+		}
+	}
+
+	public void CloseServer(IFileSystem server)
+	{
+		foreach (TabVm tab in Tabs.Where((TabVm t) => t.Place.Server == server).ToList())
+		{
+			CloseTab(tab);
+		}
+		foreach (TabVm tab in Tabs)
+		{
+			tab.Forget(server);
 		}
 	}
 

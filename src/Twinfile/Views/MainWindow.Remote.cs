@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia.Controls;
 using Avalonia.Threading;
 using Twinfile.App.Services;
 using Twinfile.App.ViewModels;
@@ -21,6 +22,9 @@ public partial class MainWindow
 	private readonly DispatcherTimer _editTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
 
 	private bool _savingEdits;
+
+	/// <summary>Zatímco se připojuje nebo odpojuje, nepoužité servery se nezavírají.</summary>
+	private int _holdServers;
 
 	private void StartRemoteEdits()
 	{
@@ -69,7 +73,7 @@ public partial class MainWindow
 					error = ex;
 				}
 				return new OperationResult(1, 0, Array.Empty<OperationError>());
-			});
+			}, fs);
 			if (error != null)
 			{
 				throw new IOException(error.Message, error);
@@ -122,7 +126,7 @@ public partial class MainWindow
 					error = ex.Message;
 				}
 				return new OperationResult(1, 0, Array.Empty<OperationError>());
-			});
+			}, edit.FileSystem);
 			switch (result)
 			{
 			case RemoteSave.Saved:
@@ -146,6 +150,101 @@ public partial class MainWindow
 				}
 				break;
 			}
+		}
+	}
+
+	private List<string> EditedOn(IFileSystem server)
+	{
+		return _edits.Where(e => e.FileSystem == server && File.Exists(e.LocalPath)).Select(e => e.Entry.Name).Distinct().ToList();
+	}
+
+	private IEnumerable<Window> WindowsOn(IFileSystem server)
+	{
+		return OwnedWindows.Where(w => w is IServerWindow window && window.Uses(server));
+	}
+
+	private bool IsUsed(IFileSystem server)
+	{
+		return Left.Vm.Tabs.Concat(Right.Vm.Tabs).Any(t => t.Uses(server)) || _jobs.Running.Any(j => j.Uses.Contains(server)) || WindowsOn(server).Any();
+	}
+
+	/// <summary>Odpojí servery, které už nikdo nepoužívá. Volá se po zavření záložky nebo okna a po každé úloze.</summary>
+	/// <param name="closed">Server právě zavřené záložky. Jen u něj se smí ptát.</param>
+	private async Task ReleaseServersAsync(IFileSystem? closed)
+	{
+		if (_holdServers > 0)
+		{
+			return;
+		}
+		foreach (IFileSystem server in _state.Servers.Where(s => !IsUsed(s)))
+		{
+			// Soubor otevřený v editoru se má po uložení ještě nahrát a v terminálu může něco běžet.
+			if (server == closed || (EditedOn(server).Count == 0 && !Terminals.IsOpenOn(server)))
+			{
+				await DisconnectAsync(server);
+			}
+		}
+	}
+
+	private void ReleaseServers(IFileSystem? closed = null)
+	{
+		// Až doběhne kód, který na úlohu nebo okno čekal.
+		Dispatcher.UIThread.Post(async () => await GuardAsync(() => ReleaseServersAsync(closed)), DispatcherPriority.Background);
+	}
+
+	/// <summary>Ukončí spojení a zavře všechno, co je na serveru otevřené. Vrátí false, když si to uživatel rozmyslel.</summary>
+	private async Task<bool> DisconnectAsync(IFileSystem server)
+	{
+		_holdServers++;
+		try
+		{
+			await SaveEditsAsync(e => e.FileSystem == server && e.HasUnsaved);
+			List<string> warnings = new List<string>();
+			List<string> jobs = _jobs.Running.Where(j => j.Uses.Contains(server)).Select(j => j.Title).ToList();
+			if (jobs.Count > 0)
+			{
+				warnings.Add(L.F($"Přeruší se rozpracované úlohy:\n{string.Join("\n", jobs)}"));
+			}
+			List<string> edited = EditedOn(server);
+			if (edited.Count > 0)
+			{
+				warnings.Add(L.F($"Jestli máš tyhle soubory ještě otevřené v editoru, další změny se už na server nenahrají:\n{string.Join("\n", edited)}"));
+			}
+			if (Terminals.IsOpenOn(server))
+			{
+				warnings.Add(L.T("Zavře se i terminál na serveru."));
+			}
+			if (warnings.Count > 0 && !await Dialogs.ConfirmAsync(this, L.F($"Odpojit „{server.DisplayName}“?"), string.Join("\n\n", warnings), L.T("Odpojit")))
+			{
+				return false;
+			}
+			foreach (JobVm job in _jobs.Running.Where(j => j.Uses.Contains(server)).ToList())
+			{
+				job.CancelCommand.Execute(null);
+			}
+			// Přerušené kopírování po sobě na serveru ještě uklízí nedokončený soubor.
+			for (int i = 0; i < 100 && _jobs.Running.Any(j => j.Uses.Contains(server)); i++)
+			{
+				await Task.Delay(100);
+			}
+			foreach (Window window in WindowsOn(server).ToList())
+			{
+				window.Close();
+			}
+			Terminals.CloseOn(server);
+			_edits.RemoveAll(e => e.FileSystem == server);
+			if (_clip?.Source.FileSystem == server)
+			{
+				_clip = null;
+			}
+			Left.Vm.CloseServer(server);
+			Right.Vm.CloseServer(server);
+			await _state.DisconnectAsync(server);
+			return true;
+		}
+		finally
+		{
+			_holdServers--;
 		}
 	}
 

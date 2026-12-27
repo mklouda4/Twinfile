@@ -23,6 +23,7 @@ public sealed class Shortcuts(Settings settings)
 		new CommandInfo("compareFiles", ShortcutScope.Main, L.N("Porovnat soubory"), "Ctrl+Shift+D"),
 		new CommandInfo("pack", ShortcutScope.Main, L.N("Sbalit do ZIP"), "Alt+F5"),
 		new CommandInfo("connect", ShortcutScope.Main, L.N("Připojit server"), "Ctrl+N"),
+		new CommandInfo("disconnect", ShortcutScope.Main, L.N("Odpojit server a zavřít jeho záložky"), "Ctrl+Shift+F"),
 		new CommandInfo("placesLeft", ShortcutScope.Main, L.N("Disky vlevo"), "Alt+F1"),
 		new CommandInfo("placesRight", ShortcutScope.Main, L.N("Disky vpravo"), "Alt+F2"),
 		new CommandInfo("back", ShortcutScope.Main, L.N("Zpět"), "Alt+Left"),

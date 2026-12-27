@@ -46,6 +46,11 @@ class Panel extends VirtualList {
     this.input.addEventListener("keydown", e => { if (e.key === "Escape") { this.input.value = this.path; this.list.focus(); } });
     node.querySelector("[data-up]").addEventListener("click", () => this.up());
     node.querySelector("[data-refresh]").addEventListener("click", () => this.refresh());
+    this.leaveButton = node.querySelector("[data-disconnect]");
+    this.leaveButton.addEventListener("click", () => {
+      const name = sidebar?.serverOf(this.path);
+      if (name) guard(async () => { await sidebar.disconnect(name); this.list.focus(); });
+    });
     for (const b of node.querySelectorAll("[data-sort]")) b.addEventListener("click", () => this.sortBy(b.dataset.sort));
 
     this.list.addEventListener("keydown", e => this.press(e));
@@ -73,6 +78,7 @@ class Panel extends VirtualList {
       const same = data.path === this.path;
       Object.assign(this, { path: data.path, parent: data.parent, separator: data.separator, canWrite: data.canWrite, recycle: data.recycle });
       this.input.value = data.path;
+      this.leaveButton.hidden = !sidebar?.serverOf(data.path);
       this.input.scrollLeft = this.input.scrollWidth;
       this.error.hidden = true;
       const items = data.items.filter(i => showHidden || !i.hidden);
@@ -575,7 +581,9 @@ try {
   const enter = async path => {
     if (await active.open(path) && matchMedia("(max-width: 50rem)").matches) { showTree(false); active.list.focus(); }
   };
-  sidebar = new Sidebar(places, view, enter, () => { tree.show(sidebar.groups()); follow(); });
+  const home = places.find(p => p.kind === "folder")?.path ?? places[0]?.path;
+  const leave = name => Promise.all(panels.filter(p => p.path.startsWith(name + "|")).map(p => p.open(home)));
+  sidebar = new Sidebar(places, view, enter, () => { tree.show(sidebar.groups()); follow(); }, leave);
   tree = new Tree(treeNode, {
     open: place => place.enter ? place.enter() : guard(() => enter(place.path)),
     load: path => sidebar.connected(() => api("folders?path=" + encodeURIComponent(path))),
@@ -589,7 +597,6 @@ try {
     attachMenu(p.node.querySelector(".ex-places"), t("Disky a složky"), () => placesMenu(p));
     attachMenu(p.node.querySelector("[data-pin]"), t("Připnout složku"), () => pinMenu(p.path));
   }
-  const home = places.find(p => p.kind === "folder")?.path ?? places[0]?.path;
   // Uložené místo nemusí existovat, třeba odpojený disk.
   await Promise.all(panels.map(async (p, i) => {
     const last = saved.panels?.[i]?.path;

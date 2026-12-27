@@ -247,6 +247,19 @@ public partial class TerminalPanel : UserControl
 		Hidden?.Invoke();
 	}
 
+	public bool IsOpenOn(IFileSystem server)
+	{
+		return _sessions.Any((Session s) => s.Server == server);
+	}
+
+	public void CloseOn(IFileSystem server)
+	{
+		foreach (Session session in _sessions.Where((Session s) => s.Server == server).ToList())
+		{
+			Close(session);
+		}
+	}
+
 	public void CloseAll()
 	{
 		foreach (Session item in _sessions.ToList())

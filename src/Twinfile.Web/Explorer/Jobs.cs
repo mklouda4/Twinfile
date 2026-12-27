@@ -10,7 +10,7 @@ public sealed record JobConflict(string Name, long SourceSize, DateTime SourceTi
 public sealed record JobState(int Id, string Title, string State, CopyProgress? Progress, JobConflict? Conflict, int Done, int Skipped, IReadOnlyList<OperationError> Errors, string? Error);
 
 /// <summary>Kopírování a mazání běží na serveru, takže zavření stránky ho nepřeruší.</summary>
-public sealed class Jobs(IHostApplicationLifetime lifetime) : IDisposable
+public sealed class Jobs(IHostApplicationLifetime lifetime, Servers servers) : IDisposable
 {
     private const int MaxErrors = 200;
 
@@ -87,16 +87,18 @@ public sealed class Jobs(IHostApplicationLifetime lifetime) : IDisposable
         }
     }
 
-    public int Start(string title, Func<IProgress<CopyProgress>, Func<FileEntry, FileEntry, CancellationToken, Task<ConflictDecision>>, CancellationToken, Task<OperationResult>> work)
+    public int Start(string title, Func<IProgress<CopyProgress>, Func<FileEntry, FileEntry, CancellationToken, Task<ConflictDecision>>, CancellationToken, Task<OperationResult>> work, params IReadOnlyList<IFileSystem> uses)
     {
         int id = Interlocked.Increment(ref _lastId);
         Job job = new(id, title, lifetime.ApplicationStopping);
         _jobs[id] = job;
+        Servers.Work lease = servers.Use(title, job.Cancel.Token, uses);
         _ = Task.Run(async () =>
         {
+            using Servers.Work working = lease;
             try
             {
-                OperationResult result = await work(job, job.AskAsync, job.Cancel.Token);
+                OperationResult result = await work(job, job.AskAsync, working.Token);
                 job.Finish(result.Errors.Count > 0 ? "failed" : "done", result, null);
             }
             catch (OperationCanceledException)

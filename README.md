@@ -8,7 +8,7 @@ Správce souborů se dvěma panely po vzoru Total Commanderu a Průzkumníka, ja
 
 - **Dvě rozložení:** Commander (dva panely) a Explorer, přepínají se `Ctrl+L`. K tomu záložky a boční panel s připnutými složkami, vlastními sekcemi, disky a servery.
 - **Archivy jako složky:** ZIP, JAR, NUPKG, TAR, TAR.GZ, TGZ, 7Z a RAR.
-- **Vzdálená úložiště:** SFTP, SMB a S3. `F4` otevře soubor ze serveru v editoru a po každém uložení ho nahraje zpět.
+- **Vzdálená úložiště:** SFTP, SMB a S3. `F4` otevře soubor ze serveru v editoru a po každém uložení ho nahraje zpět. Odpojí se tlačítkem Odpojit nebo zavřením poslední záložky serveru.
 - **Přetažení do Průzkumníka:** i přímo z archivu nebo ze serveru, soubory se připraví až po puštění.
 - **Porovnání složek:** podle obsahu i data, s hromadným kopírováním a mazáním rozdílů.
 - **Porovnání souborů:** po řádcích, volitelně bez ohledu na mezery.
@@ -97,6 +97,7 @@ Ve složce `publish` vznikne `Twinfile.exe` a vedle něj web: složka `web`, `we
 | `Alt+F7` | Hledat soubory |
 | `Ctrl+D` / `Ctrl+Shift+D` | Porovnat složky / soubory |
 | `Ctrl+N` | Připojit server |
+| `Ctrl+Shift+F` | Odpojit server a zavřít jeho záložky |
 | `Ctrl+S` | Filtrovat seznam |
 | `Ctrl+T` / `Ctrl+W` | Nová / zavřít záložku |
 | `Ctrl+L` | Přepnout rozložení |

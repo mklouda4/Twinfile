@@ -557,6 +557,35 @@ public sealed class ExplorerTests : IDisposable
         Assert.Equal("Sklad|/", (await Post("server/connect", new { name = "Sklad" })).GetProperty("path").GetString());
     }
 
+    [Fact]
+    public async Task Disconnects_a_server_and_asks_before_interrupting_work()
+    {
+        using FakeS3 s3 = new();
+        s3.Files["dokumenty/slozka/x.txt"] = "server"u8.ToArray();
+        await Post("server", new { name = "Sklad", kind = "S3", address = s3.Address, user = "test" });
+        await Post("server/connect", new { name = "Sklad", secret = "test" });
+        Assert.True(await Connected());
+
+        // Kopírování čeká na odpověď, co s existujícím souborem.
+        int id = (await Post("copy", new { paths = new[] { _t["a/x.txt"] }, target = "Sklad|/dokumenty/slozka", move = false })).GetProperty("id").GetInt32();
+        Assert.Contains("x.txt", (await Post("server/disconnect", new { name = "Sklad" })).GetProperty("busy")[0].GetString());
+        Assert.True(await Connected());
+
+        Assert.Equal(0, (await Post("server/disconnect", new { name = "Sklad", force = true })).GetProperty("busy").GetArrayLength());
+        Assert.False(await Connected());
+        JsonElement job = (await Client().GetFromJsonAsync<JsonElement>("/api/jobs")).EnumerateArray().Single(j => j.GetProperty("id").GetInt32() == id);
+        Assert.Equal("cancelled", job.GetProperty("state").GetString());
+        Assert.Equal("server"u8.ToArray(), s3.Files["dokumenty/slozka/x.txt"]);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Client().GetAsync("/api/list?path=" + Uri.EscapeDataString("Sklad|/"))).StatusCode);
+
+        await Post("server/connect", new { name = "Sklad", secret = "test" });
+        Assert.Equal(["dokumenty"], Names(await List("Sklad|/")));
+        Assert.Equal(0, (await Post("server/disconnect", new { name = "Sklad" })).GetProperty("busy").GetArrayLength());
+        Assert.False(await Connected());
+
+        async Task<bool> Connected() => (await Client().GetFromJsonAsync<JsonElement>("/api/sidebar")).GetProperty("servers")[0].GetProperty("connected").GetBoolean();
+    }
+
     /// <summary>Na serveru může být v jménu zpětné lomítko; při rozbalení na Windows by soubor skončil mimo cílovou složku.</summary>
     [Fact]
     public async Task Zip_leaves_out_names_that_could_escape_the_folder()
