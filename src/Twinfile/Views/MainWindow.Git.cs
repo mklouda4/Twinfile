@@ -195,7 +195,7 @@ public partial class MainWindow
 		}
 		finally
 		{
-			TabVm tab = panel.Vm.Tab;
+			TabVm? tab = panel.Vm.Tab;
 			if (tab.FileSystem is LocalFileSystem && !Directory.Exists(tab.Location.Path) && Directory.Exists(root))
 			{
 				// Otevřená složka na druhé větvi není.

@@ -144,24 +144,23 @@ public sealed class ViewerCanvas : Control
 		else
 		{
 			_top = _file.AlignToLine(offset);
-			long num = LastPageTop();
-			if (_top > num)
-			{
-				_top = num;
-			}
+			_top = Math.Min(_top, LastPageTop(_file));
 		}
 		Changed();
 	}
 
-	private long LastPageTop()
+	private long LastPageTop(LargeFile file)
 	{
-		return _file.MoveUp(_file.AlignToLine(Math.Max(0L, _file.Length - 1)), Math.Max(0, VisibleLines - 2));
+		return file.MoveUp(file.AlignToLine(Math.Max(0L, file.Length - 1)), Math.Max(0, VisibleLines - 2));
 	}
 
 	public void ShowHit(long offset, int length)
 	{
-		long? hit = offset;
-		_hit = hit;
+		if (_file == null)
+		{
+			return;
+		}
+		_hit = offset;
 		_hitLength = length;
 		GoTo(_hex ? (offset - 64) : _file.MoveUp(_file.AlignToLine(offset), 4));
 	}
@@ -189,11 +188,11 @@ public sealed class ViewerCanvas : Control
 	private void Changed()
 	{
 		_updating = true;
-		long num = Math.Max(1L, _file?.Length ?? 1);
-		_bar.Value = (double)_top / (double)num;
-		_bar.ViewportSize = Math.Min(1.0, (double)VisibleLines * 80.0 / (double)num);
-		_bar.SmallChange = 1.0 / (double)num;
-		_bar.LargeChange = (double)VisibleLines * 80.0 / (double)num;
+		long length = Math.Max(1L, _file?.Length ?? 1);
+		_bar.Value = (double)_top / (double)length;
+		_bar.ViewportSize = Math.Min(1.0, (double)VisibleLines * 80.0 / (double)length);
+		_bar.SmallChange = 1.0 / (double)length;
+		_bar.LargeChange = (double)VisibleLines * 80.0 / (double)length;
 		_updating = false;
 		PositionChanged?.Invoke();
 		InvalidateVisual();
@@ -217,63 +216,53 @@ public sealed class ViewerCanvas : Control
 
 	public override void Render(DrawingContext g)
 	{
-		Palette current = Palette.Current;
-		g.FillRectangle(current.Back, new Rect(Bounds.Size));
+		Palette colors = Palette.Current;
+		g.FillRectangle(colors.Back, new Rect(Bounds.Size));
 		if (_file == null)
 		{
 			return;
 		}
-		double num = 4.0;
-		double num2 = Bounds.Width - 20.0;
+		double y = 4.0;
+		double width = Bounds.Width - 20.0;
 		try
 		{
 			if (_hex)
 			{
-				byte[] array = _file.Read(_top, (VisibleLines + 1) * 16);
-				int num3 = 0;
-				while (num3 < array.Length)
+				byte[] bytes = _file.Read(_top, (VisibleLines + 1) * 16);
+				int start = 0;
+				while (start < bytes.Length)
 				{
-					Span<byte> span = array.AsSpan(num3, Math.Min(16, array.Length - num3));
-					long? hit = _hit;
-					if (hit.HasValue)
+					Span<byte> row = bytes.AsSpan(start, Math.Min(16, bytes.Length - start));
+					if (_hit is { } hit && hit < _top + start + 16 && hit + _hitLength > _top + start)
 					{
-						long valueOrDefault = hit.GetValueOrDefault();
-						if (valueOrDefault < _top + num3 + 16 && valueOrDefault + _hitLength > _top + num3)
-						{
-							g.FillRectangle(current.ChangedBack, new Rect(0.0, num, Bounds.Width, LineHeight));
-						}
+						g.FillRectangle(colors.ChangedBack, new Rect(0.0, y, Bounds.Width, LineHeight));
 					}
-					g.DrawText(Layout(LargeFile.HexRow(_top + num3, span), current.Ink, 0.0), new Point(10.0, num));
-					num3 += 16;
-					num += LineHeight;
+					g.DrawText(Layout(LargeFile.HexRow(_top + start, row), colors.Ink, 0.0), new Point(10.0, y));
+					start += 16;
+					y += LineHeight;
 				}
 				return;
 			}
-			foreach (ViewLine item in _file.ReadLines(_top, VisibleLines + 1))
+			foreach (ViewLine line in _file.ReadLines(_top, VisibleLines + 1))
 			{
-				if (num > Bounds.Height)
+				if (y > Bounds.Height)
 				{
 					break;
 				}
-				string text = Clean(item.Text);
-				FormattedText formattedText = Layout(text, current.Ink, _wrap ? num2 : 0.0);
-				double num4 = Math.Max(LineHeight, formattedText.Height + 2.0);
-				long? hit = _hit;
-				if (hit.HasValue)
+				string text = Clean(line.Text);
+				FormattedText layout = Layout(text, colors.Ink, _wrap ? width : 0.0);
+				double height = Math.Max(LineHeight, layout.Height + 2.0);
+				if (_hit is { } hit && hit >= line.Offset && hit < line.End)
 				{
-					long valueOrDefault2 = hit.GetValueOrDefault();
-					if (valueOrDefault2 >= item.Offset && valueOrDefault2 < item.End)
-					{
-						g.FillRectangle(current.ChangedBack, new Rect(0.0, num, Bounds.Width, num4));
-					}
+					g.FillRectangle(colors.ChangedBack, new Rect(0.0, y, Bounds.Width, height));
 				}
-				g.DrawText(formattedText, new Point(10.0 - _left, num));
-				num += num4;
+				g.DrawText(layout, new Point(10.0 - _left, y));
+				y += height;
 			}
 		}
 		catch (IOException ex)
 		{
-			g.DrawText(Layout(L.T("Soubor nejde číst: ") + ex.Message, current.Removed, num2), new Point(10.0, num));
+			g.DrawText(Layout(L.T("Soubor nejde číst: ") + ex.Message, colors.Removed, width), new Point(10.0, y));
 		}
 	}
 

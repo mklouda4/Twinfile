@@ -42,22 +42,22 @@ public sealed class GitSnapshot
 
 	public GitState For(string fullPath, bool isDirectory)
 	{
-		if (_files.TryGetValue(fullPath, out var value))
+		if (_files.TryGetValue(fullPath, out var state))
 		{
-			return value;
+			return state;
 		}
-		if (isDirectory && _directories.TryGetValue(fullPath, out value))
+		if (isDirectory && _directories.TryGetValue(fullPath, out state))
 		{
-			return value;
+			return state;
 		}
-		string text = fullPath;
-		while (text != null && text.Length > Root.Length)
+		string? parent = fullPath;
+		while (parent != null && parent.Length > Root.Length)
 		{
-			if (_untrackedDirectories.Contains(text, PathComparer))
+			if (_untrackedDirectories.Contains(parent, PathComparer))
 			{
 				return GitState.Untracked;
 			}
-			text = Path.GetDirectoryName(text);
+			parent = Path.GetDirectoryName(parent);
 		}
 		return GitState.None;
 	}
@@ -65,87 +65,78 @@ public sealed class GitSnapshot
 	private void Add(string relative, GitState state, bool inWorkTree, string? oldPath = null)
 	{
 		Changes.Add(new GitChange(relative, oldPath, state, inWorkTree));
-		string text = Path.Combine(Root, relative.TrimEnd('/').Replace('/', Path.DirectorySeparatorChar));
+		string path = Path.Combine(Root, relative.TrimEnd('/').Replace('/', Path.DirectorySeparatorChar));
 		if (relative.EndsWith('/'))
 		{
-			_untrackedDirectories.Add(text);
+			_untrackedDirectories.Add(path);
 		}
 		else
 		{
-			_files[text] = state;
+			_files[path] = state;
 		}
-		string directoryName = Path.GetDirectoryName(text);
-		while (directoryName != null && directoryName.Length >= Root.Length)
+		string? parent = Path.GetDirectoryName(path);
+		while (parent != null && parent.Length >= Root.Length)
 		{
-			_directories[directoryName] = ((state == GitState.Conflicted || _directories.GetValueOrDefault(directoryName) == GitState.Conflicted) ? GitState.Conflicted : GitState.Modified);
-			directoryName = Path.GetDirectoryName(directoryName);
+			_directories[parent] = ((state == GitState.Conflicted || _directories.GetValueOrDefault(parent) == GitState.Conflicted) ? GitState.Conflicted : GitState.Modified);
+			parent = Path.GetDirectoryName(parent);
 		}
 	}
 
 	public static GitSnapshot Parse(string root, string output)
 	{
-		GitSnapshot gitSnapshot = new GitSnapshot
+		GitSnapshot snapshot = new GitSnapshot
 		{
 			Root = Path.GetFullPath(root)
 		};
-		string[] array = output.Split('\0');
-		for (int i = 0; i < array.Length; i++)
+		string[] records = output.Split('\0');
+		for (int i = 0; i < records.Length; i++)
 		{
-			string text = array[i];
-			if (text.Length < 2)
+			string record = records[i];
+			if (record.Length < 2)
 			{
 				continue;
 			}
-			switch (text[0])
+			switch (record[0])
 			{
 			case '#':
-				if (text.StartsWith("# branch.head "))
+				if (record.StartsWith("# branch.head "))
 				{
-					string text2 = text;
-					gitSnapshot.Branch = text2.Substring(14, text2.Length - 14);
+					snapshot.Branch = record["# branch.head ".Length..];
 				}
-				else if (text.StartsWith("# branch.upstream "))
+				else if (record.StartsWith("# branch.upstream "))
 				{
-					gitSnapshot.Upstream = text["# branch.upstream ".Length..];
+					snapshot.Upstream = record["# branch.upstream ".Length..];
 				}
-				else if (text.StartsWith("# branch.ab "))
+				else if (record.StartsWith("# branch.ab "))
 				{
-					string text2 = text;
-					string[] array2 = text2.Substring(12, text2.Length - 12).Split(' ');
-					gitSnapshot.Ahead = int.Parse(array2[0]);
-					gitSnapshot.Behind = -int.Parse(array2[1]);
+					string[] counts = record["# branch.ab ".Length..].Split(' ');
+					snapshot.Ahead = int.Parse(counts[0]);
+					snapshot.Behind = -int.Parse(counts[1]);
 				}
 				break;
 			case '1':
-				gitSnapshot.Add(text.Split(' ', 9)[8], FromCode(text.Substring(2, 2)), text[3] != '.');
+				snapshot.Add(record.Split(' ', 9)[8], FromCode(record.Substring(2, 2)), record[3] != '.');
 				break;
 			case '2':
-				gitSnapshot.Add(text.Split(' ', 10)[9], GitState.Renamed, text[3] != '.', array[++i]);
+				snapshot.Add(record.Split(' ', 10)[9], GitState.Renamed, record[3] != '.', records[++i]);
 				break;
 			case 'u':
-				gitSnapshot.Add(text.Split(' ', 11)[10], GitState.Conflicted, inWorkTree: true);
+				snapshot.Add(record.Split(' ', 11)[10], GitState.Conflicted, inWorkTree: true);
 				break;
 			case '?':
-			{
-				string text2 = text;
-				gitSnapshot.Add(text2.Substring(2, text2.Length - 2), GitState.Untracked, inWorkTree: true);
+				snapshot.Add(record[2..], GitState.Untracked, inWorkTree: true);
 				break;
 			}
-			}
 		}
-		return gitSnapshot;
+		return snapshot;
 	}
 
 	private static GitState FromCode(string xy)
 	{
-		if (!xy.Contains('D'))
+		if (xy.Contains('D'))
 		{
-			if (xy[0] != 'A')
-			{
-				return GitState.Modified;
-			}
-			return GitState.Added;
+			return GitState.Deleted;
 		}
-		return GitState.Deleted;
+		return xy[0] == 'A' ? GitState.Added : GitState.Modified;
 	}
 }

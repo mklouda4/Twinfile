@@ -37,6 +37,7 @@ using Twinfile.Core.FileSystems;
 using Twinfile.Core.Localization;
 using Twinfile.Core.Operations;
 using Twinfile.Core.Storage;
+using Path = System.IO.Path;
 
 namespace Twinfile.App.Views;
 
@@ -111,13 +112,12 @@ public partial class MainWindow : Window
 	}
 
 	public MainWindow()
-		: this(new AppState(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "Twinfile-design")))
+		: this(new AppState(Path.Combine(Path.GetTempPath(), "Twinfile-design")))
 	{
 	}
 
 	public MainWindow(AppState state, string? startPath = null)
 	{
-		MainWindow mainWindow = this;
 		_state = state;
 		InitializeComponent();
 		_active = Left;
@@ -127,21 +127,20 @@ public partial class MainWindow : Window
 		};
 		Right.DataContext = new PanelVm(state);
 		JobsView.ItemsSource = _jobs.Running;
-		PanelView[] array = new PanelView[2] { Left, Right };
-		foreach (PanelView panel in array)
+		foreach (PanelView panel in new[] { Left, Right })
 		{
 			panel.CommandTyped += (string text) =>
 			{
-				if (mainWindow.CommandBar.IsVisible)
+				if (CommandBar.IsVisible)
 				{
-					mainWindow.CommandBar.FocusInput();
-					mainWindow.CommandBar.Input.Text += text;
-					mainWindow.CommandBar.Input.CaretIndex = mainWindow.CommandBar.Input.Text.Length;
+					CommandBar.FocusInput();
+					CommandBar.Input.Text += text;
+					CommandBar.Input.CaretIndex = CommandBar.Input.Text.Length;
 				}
 			};
 			panel.List.GotFocus += (object? _, FocusChangedEventArgs _) =>
 			{
-				mainWindow.Activate(panel);
+				Activate(panel);
 			};
 			panel.List.ContextMenu = new ContextMenu();
 			panel.List.ContextMenu.Opening += (object? _, CancelEventArgs e) =>
@@ -151,135 +150,131 @@ public partial class MainWindow : Window
 				if (systemMenuRequested && CanUseWindowsShell(panel.Vm.Tab))
 				{
 					e.Cancel = true;
-					mainWindow.ShowWindowsMenu(extended: true);
+					ShowWindowsMenu(extended: true);
 				}
 				else
 				{
-					mainWindow.BuildContextMenu(panel);
+					BuildContextMenu(panel);
 				}
 			};
 			panel.EntryOpened += async (FileEntry e) =>
 			{
-				await mainWindow.GuardAsync(() => mainWindow.OpenAsync(panel, e));
+				await GuardAsync(() => OpenAsync(panel, e));
 			};
 			panel.GitRequested += async () => await GuardAsync(() => ShowGitMenuAsync(panel));
 			panel.PlacesRequested += (Control anchor) =>
 			{
-				mainWindow.ShowPlaces(panel, anchor);
+				ShowPlaces(panel, anchor);
 			};
 			panel.List.DragStarted += async (PointerPressedEventArgs e) =>
 			{
-				await mainWindow.GuardAsync(() => mainWindow.DragAsync(panel, e));
+				await GuardAsync(() => DragAsync(panel, e));
 			};
 			DragDrop.SetAllowDrop(panel, value: true);
 			DragDrop.AddDragOverHandler(panel, (object? _, DragEventArgs e) =>
 			{
-				mainWindow.OnDragOver(panel, e);
+				OnDragOver(panel, e);
 			});
 			DragDrop.AddDropHandler(panel, async (object? _, DragEventArgs e) =>
 			{
-				await mainWindow.GuardAsync(() => mainWindow.DropAsync(panel, e));
+				await GuardAsync(() => DropAsync(panel, e));
 			});
 		}
 		Title = "Twinfile " + AppInfo.Version;
 		BuildKeyBar();
 		LayoutButton.Click += (object? _, RoutedEventArgs _) =>
 		{
-			mainWindow.ToggleLayout();
+			ToggleLayout();
 		};
 		CompareButton.Click += async (object? _, RoutedEventArgs _) =>
 		{
-			await mainWindow.GuardAsync(mainWindow.CompareFoldersAsync);
+			await GuardAsync(CompareFoldersAsync);
 		};
 		ContentButton.Click += async (object? _, RoutedEventArgs _) =>
 		{
-			await mainWindow.GuardAsync(mainWindow.CompareFilesAsync);
+			await GuardAsync(CompareFilesAsync);
 		};
 		PackButton.Click += async (object? _, RoutedEventArgs _) =>
 		{
-			await mainWindow.GuardAsync(mainWindow.PackAsync);
+			await GuardAsync(PackAsync);
 		};
 		ConnectButton.Click += async (object? _, RoutedEventArgs _) =>
 		{
-			await mainWindow.GuardAsync(mainWindow.NewConnectionAsync);
+			await GuardAsync(NewConnectionAsync);
 		};
 		TerminalButton.Click += async (object? _, RoutedEventArgs _) =>
 		{
-			await mainWindow.GuardAsync(mainWindow.ToggleTerminalAsync);
+			await GuardAsync(ToggleTerminalAsync);
 		};
 		Terminals.Height = state.Settings.TerminalHeight;
 		Terminals.Directory = (IFileSystem fs) =>
 		{
-			TabVm tab = mainWindow._active.Vm.Tab;
-			return (tab?.FileSystem == fs) ? tab.Location.Path : null;
+			return _active.Vm.Tab is { } tab && tab.FileSystem == fs ? tab.Location.Path : null;
 		};
 		Terminals.NewRequested += async () =>
 		{
-			await mainWindow.GuardAsync(() => mainWindow.OpenTerminalAsync());
+			await GuardAsync(() => OpenTerminalAsync());
 		};
 		Terminals.Hidden += () =>
 		{
-			mainWindow._active.List.Focus();
+			_active.List.Focus();
 		};
 		CommandBar.TerminalRequested += NewTerminal;
 		CommandBar.Settings = state.Settings;
 		CommandBar.Directory = () =>
 		{
-			TabVm tab = mainWindow._active.Vm.Tab;
-			return (tab == null || !(tab.FileSystem is LocalFileSystem)) ? null : tab.Location.Path;
+			return _active.Vm.Tab is { FileSystem: LocalFileSystem } tab ? tab.Location.Path : null;
 		};
-		CommandBar.DirectoryChangeRequested += (string path) => mainWindow._active.Vm.Tab.GoAsync(new Twinfile.Core.FileSystems.Location(LocalFileSystem.Instance, path));
+		CommandBar.DirectoryChangeRequested += (string path) => _active.Vm.Tab.GoAsync(new Twinfile.Core.FileSystems.Location(LocalFileSystem.Instance, path));
 		CommandBar.Finished += async () =>
 		{
-			await mainWindow.RefreshAsync();
+			await RefreshAsync();
 		};
 		CommandBar.Left += () =>
 		{
-			mainWindow._active.List.Focus();
+			_active.List.Focus();
 		};
-		array = new PanelView[2] { Left, Right };
-		for (int i = 0; i < array.Length; i++)
+		foreach (PanelView view in new[] { Left, Right })
 		{
-			PanelView view = array[i];
 			view.PlaceChanged += CommandBar.UpdatePrompt;
-			view.Vm.TabClosed += (TabVm tab) => mainWindow.ReleaseServers(tab.Place.Server);
+			view.Vm.TabClosed += (TabVm tab) => ReleaseServers(tab.Place.Server);
 			view.DisconnectButton.Click += async (object? _, RoutedEventArgs _) =>
 			{
-				await mainWindow.GuardAsync(() => mainWindow.DisconnectTabAsync(view));
+				await GuardAsync(() => DisconnectTabAsync(view));
 			};
 		}
 		SearchButton.Click += async (object? _, RoutedEventArgs _) =>
 		{
-			await mainWindow.GuardAsync(mainWindow.SearchAsync);
+			await GuardAsync(SearchAsync);
 		};
 		HiddenButton.IsChecked = state.Settings.ShowHidden;
 		HiddenButton.Click += async (object? _, RoutedEventArgs _) =>
 		{
-			await mainWindow.SetHiddenAsync(mainWindow.HiddenButton.IsChecked == true);
+			await SetHiddenAsync(HiddenButton.IsChecked == true);
 		};
 		SidebarButton.Click += (object? _, RoutedEventArgs _) =>
 		{
-			mainWindow.ToggleSidebar();
+			ToggleSidebar();
 		};
 		SettingsButton.Click += async (object? _, RoutedEventArgs _) =>
 		{
-			await mainWindow.GuardAsync(mainWindow.OpenSettingsAsync);
+			await GuardAsync(OpenSettingsAsync);
 		};
 		FolderTree.Tapped += async (object? _, TappedEventArgs e) =>
 		{
-			Visual visual = e.Source as Visual;
+			Visual? visual = e.Source as Visual;
 			if (((visual != null) ? visual.FindAncestorOfType<ToggleButton>(includeSelf: true) : null) == null)
 			{
-				TreeViewItem node = ((visual != null) ? visual.FindAncestorOfType<TreeViewItem>(includeSelf: true) : null);
+				TreeViewItem? node = ((visual != null) ? visual.FindAncestorOfType<TreeViewItem>(includeSelf: true) : null);
 				if (node != null)
 				{
-					await mainWindow.GuardAsync(() => mainWindow.OpenNodeAsync(node));
+					await GuardAsync(() => OpenNodeAsync(node));
 				}
 			}
 		};
 		_driveTimer.Tick += (object? _, EventArgs _) =>
 		{
-			mainWindow.RefreshDrives();
+			RefreshDrives();
 		};
 		_driveTimer.Start();
 		StartRemoteEdits();
@@ -287,17 +282,17 @@ public partial class MainWindow : Window
 		{
 			if (e.Action == NotifyCollectionChangedAction.Remove)
 			{
-				mainWindow.RefreshDrives();
-				mainWindow.ReleaseServers();
+				RefreshDrives();
+				ReleaseServers();
 			}
 		};
 		L.Changed += OnLanguageChanged;
 		Closed += (object? _, EventArgs _) =>
 		{
-			mainWindow._driveTimer.Stop();
-			mainWindow._editTimer.Stop();
-			L.Changed -= mainWindow.OnLanguageChanged;
-			mainWindow.Terminals.CloseAll();
+			_driveTimer.Stop();
+			_editTimer.Stop();
+			L.Changed -= OnLanguageChanged;
+			Terminals.CloseAll();
 		};
 		AddHandler(InputElement.KeyDownEvent, OnShortcut, RoutingStrategies.Tunnel);
 		ApplyTheme();
@@ -305,49 +300,49 @@ public partial class MainWindow : Window
 		Opened += async (object? _, EventArgs _) =>
 		{
 			Task[] buffer = new Task[2];
-			buffer[0] = mainWindow.Left.Vm.RestoreAsync(state.Settings.LeftTabs);
-			buffer[1] = mainWindow.Right.Vm.RestoreAsync(state.Settings.RightTabs);
+			buffer[0] = Left.Vm.RestoreAsync(state.Settings.LeftTabs);
+			buffer[1] = Right.Vm.RestoreAsync(state.Settings.RightTabs);
 			await Task.WhenAll(buffer);
-			mainWindow.BuildTree();
-			mainWindow.Left.List.Focus();
-			mainWindow._restored = true;
+			BuildTree();
+			Left.List.Focus();
+			_restored = true;
 			if (startPath != null)
 			{
-				mainWindow._outside.Insert(0, startPath);
+				_outside.Insert(0, startPath);
 			}
-			await mainWindow.OpenWaitingAsync();
+			await OpenWaitingAsync();
 		};
 		Closing += async (object? _, WindowClosingEventArgs e) =>
 		{
-			if ((mainWindow._jobs.Running.Count > 0 || mainWindow.CommandBar.IsRunning) && !mainWindow._closeAnyway)
+			if ((_jobs.Running.Count > 0 || CommandBar.IsRunning) && !_closeAnyway)
 			{
 				e.Cancel = true;
-				if (await Dialogs.ConfirmAsync(mainWindow, L.T("Ještě se pracuje"), L.T("Zavřením se rozpracované úlohy přeruší."), L.T("Přesto zavřít")))
+				if (await Dialogs.ConfirmAsync(this, L.T("Ještě se pracuje"), L.T("Zavřením se rozpracované úlohy přeruší."), L.T("Přesto zavřít")))
 				{
-					foreach (JobVm item in mainWindow._jobs.Running.ToList())
+					foreach (JobVm item in _jobs.Running.ToList())
 					{
 						item.CancelCommand.Execute(null);
 					}
-					mainWindow.CommandBar.Stop();
-					mainWindow._closeAnyway = true;
-					mainWindow.Close();
+					CommandBar.Stop();
+					_closeAnyway = true;
+					Close();
 				}
 			}
-			else if (!mainWindow._closeAnyway && mainWindow._edits.Any((RemoteEdit edit) => edit.HasUnsaved))
+			else if (!_closeAnyway && _edits.Any((RemoteEdit edit) => edit.HasUnsaved))
 			{
 				e.Cancel = true;
-				if (await mainWindow.FinishEditsAsync())
+				if (await FinishEditsAsync())
 				{
-					mainWindow._closeAnyway = true;
-					mainWindow.Close();
+					_closeAnyway = true;
+					Close();
 				}
 			}
 			else
 			{
-				mainWindow.RememberSidebarWidth();
-				state.Settings.TerminalHeight = mainWindow.Terminals.Height;
-				state.Settings.LeftTabs = mainWindow.Left.Vm.SavedPaths;
-				state.Settings.RightTabs = mainWindow.Right.Vm.SavedPaths;
+				RememberSidebarWidth();
+				state.Settings.TerminalHeight = Terminals.Height;
+				state.Settings.LeftTabs = Left.Vm.SavedPaths;
+				state.Settings.RightTabs = Right.Vm.SavedPaths;
 				state.Save();
 			}
 		};
@@ -383,8 +378,7 @@ public partial class MainWindow : Window
 	private void Activate(PanelView panel)
 	{
 		_active = panel;
-		PanelView[] array = new PanelView[2] { Left, Right };
-		foreach (PanelView panelView in array)
+		foreach (PanelView panelView in new[] { Left, Right })
 		{
 			panelView.Vm.IsActive = panelView == panel;
 			panelView.List.IsActivePanel = panelView == panel;
@@ -450,11 +444,10 @@ public partial class MainWindow : Window
 		Button compareButton = CompareButton;
 		isVisible = (ContentButton.IsVisible = !isExplorer);
 		compareButton.IsVisible = isVisible;
-		PanelView[] array = new PanelView[2] { Left, Right };
-		foreach (PanelView obj in array)
+		foreach (PanelView panel in new[] { Left, Right })
 		{
-			obj.List.SelectionFollowsCursor = isExplorer;
-			obj.List.InvalidateVisual();
+			panel.List.SelectionFollowsCursor = isExplorer;
+			panel.List.InvalidateVisual();
 		}
 		CommandBar.UpdatePrompt();
 		RefreshDrives();
@@ -477,7 +470,7 @@ public partial class MainWindow : Window
 
 	private void UpdateTips()
 	{
-		(Control, string)[] array = new (Control, string)[]
+		foreach ((Control element, string id) in new (Control, string)[]
 		{
 			(SidebarButton, "sidebar"),
 			(LayoutButton, "layout"),
@@ -491,10 +484,8 @@ public partial class MainWindow : Window
 			(Right.DisconnectButton, "disconnect"),
 			(HiddenButton, "hidden"),
 			(SettingsButton, "settings")
-		};
-		for (int i = 0; i < array.Length; i++)
+		})
 		{
-			var (element, id) = array[i];
 			ToolTip.SetTip(element, _state.Shortcuts.Tip(id));
 			AutomationProperties.SetName(element, _state.Shortcuts.Tip(id));
 		}
@@ -529,19 +520,18 @@ public partial class MainWindow : Window
 	private void BuildKeyBar()
 	{
 		KeyBar.Children.Clear();
-		string[] array = new string[7] { "rename", "view", "edit", "copy", "move", "newFolder", "delete" };
-		foreach (string id in array)
+		foreach (string id in new[] { "rename", "view", "edit", "copy", "move", "newFolder", "delete" })
 		{
 			string text = L.T(Shortcuts.All.First((CommandInfo c) => c.Id == id).Name);
-			string text2 = Shortcuts.Display(_state.Shortcuts.Get(id));
+			string keys = Shortcuts.Display(_state.Shortcuts.Get(id));
 			Button button = new Button
 			{
 				Classes = { "fkey" },
-				Content = ((text2 == "") ? text : (text2 + "  " + text))
+				Content = keys == "" ? text : keys + "  " + text
 			};
 			button.Click += async (object? _, RoutedEventArgs _) =>
 			{
-				Func<Task> func = Command(id);
+				Func<Task>? func = Command(id);
 				if (func != null)
 				{
 					await GuardAsync(func);
@@ -556,16 +546,14 @@ public partial class MainWindow : Window
 		Settings settings = _state.Settings;
 		HashSet<string> collapsed = (from g in FolderTree.Items.OfType<TreeViewItem>()
 			where !g.IsExpanded
-			select (string)g.Tag).ToHashSet();
+			select (string)g.Tag!).ToHashSet();
 		FolderTree.Items.Clear();
 		if (settings.ShowQuickAccess)
 		{
 			TreeViewItem treeViewItem = Group("quick", L.T("Rychlý přístup"));
-			foreach (var item5 in QuickPlaces())
+			foreach ((string name, string path) in QuickPlaces())
 			{
-				string item = item5.Name;
-				string path = item5.Path;
-				TreeViewItem treeViewItem2 = Node(item, path);
+				TreeViewItem treeViewItem2 = Node(name, path);
 				if (settings.Pinned.Contains(path))
 				{
 					AddMenu(treeViewItem2, (L.T("Odepnout z rychlého přístupu"), Do(() =>
@@ -589,8 +577,8 @@ public partial class MainWindow : Window
 			})), (L.T("Odebrat sekci"), () => RemoveSectionAsync(section)));
 			foreach (string path2 in section.Folders)
 			{
-				string fileName = System.IO.Path.GetFileName(path2);
-				TreeViewItem treeViewItem4 = Node((fileName != null && fileName.Length > 0) ? fileName : path2, path2);
+				string fileName = Path.GetFileName(path2);
+				TreeViewItem treeViewItem4 = Node(fileName != "" ? fileName : path2, path2);
 				AddMenu(treeViewItem4, (L.T("Odebrat ze sekce"), Do(() =>
 				{
 					section.Folders.Remove(path2);
@@ -603,14 +591,13 @@ public partial class MainWindow : Window
 		{
 			TreeViewItem treeViewItem5 = Group("computer", L.T("Tento počítač"));
 			_drives.Clear();
-			foreach (var item6 in Drives())
+			foreach ((string name, string path) in Drives())
 			{
-				string item2 = item6.Name;
-				string item3 = item6.Path;
-				TreeViewItem treeViewItem6 = Node(item2, item3);
-				DriveHeader item4 = (DriveHeader)(treeViewItem6.Header = new DriveHeader(item2, item3));
+				TreeViewItem treeViewItem6 = Node(name, path);
+				DriveHeader header = new DriveHeader(name, path);
+				treeViewItem6.Header = header;
 				ToolTip.SetTip(treeViewItem6, null);
-				_drives.Add(item4);
+				_drives.Add(header);
 				treeViewItem5.Items.Add(treeViewItem6);
 			}
 			RefreshDrives();
@@ -673,8 +660,7 @@ public partial class MainWindow : Window
 		}
 		node.ContextRequested += (object? _, ContextRequestedEventArgs e) =>
 		{
-			Visual obj = e.Source as Visual;
-			if (((obj != null) ? obj.FindAncestorOfType<TreeViewItem>(includeSelf: true) : null) != node)
+			if ((e.Source as Visual)?.FindAncestorOfType<TreeViewItem>(includeSelf: true) != node)
 			{
 				e.Handled = true;
 			}
@@ -690,7 +676,7 @@ public partial class MainWindow : Window
 
 	private async Task<string?> AskSectionNameAsync(string title, string value, string action)
 	{
-		string name = (await Dialogs.PromptAsync(this, title, L.T("Název sekce"), value, action))?.Trim();
+		string? name = (await Dialogs.PromptAsync(this, title, L.T("Název sekce"), value, action))?.Trim();
 		if (name == null || name == value)
 		{
 			return null;
@@ -704,13 +690,13 @@ public partial class MainWindow : Window
 
 	internal async Task NewSectionAsync(string? folder)
 	{
-		string text = await AskSectionNameAsync(L.T("Nová sekce"), "", L.T("Vytvořit"));
-		if (text != null)
+		string? name = await AskSectionNameAsync(L.T("Nová sekce"), "", L.T("Vytvořit"));
+		if (name != null)
 		{
 			_state.Settings.Sections.Add(new SidebarSection
 			{
-				Name = text,
-				Folders = ((folder == null) ? new List<string>() : new List<string>(1) { folder })
+				Name = name,
+				Folders = folder == null ? [] : [folder]
 			});
 			SaveSidebar();
 			if (!SidebarShown)
@@ -722,10 +708,10 @@ public partial class MainWindow : Window
 
 	private async Task RenameSectionAsync(SidebarSection section)
 	{
-		string text = await AskSectionNameAsync(L.T("Přejmenovat sekci"), section.Name, L.T("Přejmenovat"));
-		if (text != null)
+		string? name = await AskSectionNameAsync(L.T("Přejmenovat sekci"), section.Name, L.T("Přejmenovat"));
+		if (name != null)
 		{
-			section.Name = text;
+			section.Name = name;
 			SaveSidebar();
 		}
 	}
@@ -733,23 +719,18 @@ public partial class MainWindow : Window
 	private void MoveSection(SidebarSection section, int step)
 	{
 		List<SidebarSection> sections = _state.Settings.Sections;
-		int num = sections.IndexOf(section) + step;
-		if (num >= 0 && num < sections.Count)
+		int index = sections.IndexOf(section) + step;
+		if (index >= 0 && index < sections.Count)
 		{
 			sections.Remove(section);
-			sections.Insert(num, section);
+			sections.Insert(index, section);
 			SaveSidebar();
 		}
 	}
 
 	private async Task RemoveSectionAsync(SidebarSection section)
 	{
-		bool flag = section.Folders.Count > 0;
-		if (flag)
-		{
-			flag = !(await Dialogs.ConfirmAsync(this, L.T("Odebrat sekci"), L.F($"Odebrat sekci „{section.Name}“? Složky na disku zůstanou."), L.T("Odebrat")));
-		}
-		if (!flag)
+		if (section.Folders.Count == 0 || await Dialogs.ConfirmAsync(this, L.T("Odebrat sekci"), L.F($"Odebrat sekci „{section.Name}“? Složky na disku zůstanou."), L.T("Odebrat")))
 		{
 			_state.Settings.Sections.Remove(section);
 			SaveSidebar();
@@ -762,15 +743,15 @@ public partial class MainWindow : Window
 		{
 			return;
 		}
-		foreach (DriveHeader drife in _drives)
+		foreach (DriveHeader drive in _drives)
 		{
-			drife.RefreshAsync();
+			_ = drive.RefreshAsync();
 		}
 	}
 
 	private async Task OpenNodeAsync(TreeViewItem node)
 	{
-		object tag = node.Tag;
+		object? tag = node.Tag;
 		if (tag is FolderNode folderNode)
 		{
 			await _active.Vm.Tab.GoAsync(new Twinfile.Core.FileSystems.Location(LocalFileSystem.Instance, folderNode.Path));
@@ -779,7 +760,7 @@ public partial class MainWindow : Window
 		{
 			if (!(tag is ConnectionProfile profile))
 			{
-				if (tag is string text && text == "connect")
+				if (tag is "connect")
 				{
 					await NewConnectionAsync();
 				}
@@ -846,36 +827,33 @@ public partial class MainWindow : Window
 
 	private IEnumerable<(string Name, string Path)> QuickPlaces()
 	{
-		(string, Environment.SpecialFolder)[] array = new (string, Environment.SpecialFolder)[4]
-		{
+		(string, Environment.SpecialFolder)[] standard =
+		[
 			(L.T("Domů"), Environment.SpecialFolder.UserProfile),
 			(L.T("Plocha"), Environment.SpecialFolder.DesktopDirectory),
 			(L.T("Dokumenty"), Environment.SpecialFolder.Personal),
 			(L.T("Obrázky"), Environment.SpecialFolder.MyPictures)
-		};
+		];
 		HashSet<string> seen = new HashSet<string>();
-		(string, Environment.SpecialFolder)[] array2 = array;
-		for (int i = 0; i < array2.Length; i++)
+		foreach ((string name, Environment.SpecialFolder folder) in standard)
 		{
-			(string, Environment.SpecialFolder) tuple = array2[i];
-			string item = tuple.Item1;
-			string folderPath = Environment.GetFolderPath(tuple.Item2);
-			if (folderPath != null && folderPath.Length > 0 && seen.Add(folderPath))
+			string path = Environment.GetFolderPath(folder);
+			if (path != "" && seen.Add(path))
 			{
-				yield return (Name: item, Path: folderPath);
+				yield return (name, path);
 			}
 		}
-		string text = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
-		if (Directory.Exists(text) && seen.Add(text))
+		string downloads = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+		if (Directory.Exists(downloads) && seen.Add(downloads))
 		{
-			yield return (Name: L.T("Stažené"), Path: text);
+			yield return (Name: L.T("Stažené"), Path: downloads);
 		}
-		foreach (string item2 in _state.Settings.Pinned)
+		foreach (string pinned in _state.Settings.Pinned)
 		{
-			if (seen.Add(item2))
+			if (seen.Add(pinned))
 			{
-				string fileName = System.IO.Path.GetFileName(item2);
-				yield return (Name: (fileName != null && fileName.Length > 0) ? fileName : item2, Path: item2);
+				string fileName = Path.GetFileName(pinned);
+				yield return (fileName != "" ? fileName : pinned, pinned);
 			}
 		}
 	}
@@ -896,24 +874,15 @@ public partial class MainWindow : Window
 		{
 			return;
 		}
-		Key key = e.Key;
-		bool flag = ((key == Key.Delete || key == Key.F2) ? true : false);
-		if (flag && FolderTree.IsKeyboardFocusWithin && FolderTree.SelectedItem is TreeViewItem treeViewItem)
+		if (FolderTree.IsKeyboardFocusWithin && FolderTree.SelectedItem is TreeViewItem node)
 		{
-			object tag = treeViewItem.Tag;
-			ConnectionProfile profile = tag as ConnectionProfile;
-			if (profile != null)
+			if (e.Key is Key.Delete or Key.F2 && node.Tag is ConnectionProfile profile)
 			{
 				e.Handled = true;
-				await GuardAsync(() => (e.Key != Key.F2) ? RemoveConnectionAsync(profile) : EditConnectionAsync(profile));
+				await GuardAsync(() => e.Key == Key.F2 ? EditConnectionAsync(profile) : RemoveConnectionAsync(profile));
 				return;
 			}
-		}
-		if (e.Key == Key.Return && FolderTree.IsKeyboardFocusWithin)
-		{
-			object tag = FolderTree.SelectedItem;
-			TreeViewItem node = tag as TreeViewItem;
-			if (node != null)
+			if (e.Key == Key.Return)
 			{
 				e.Handled = true;
 				await GuardAsync(() => OpenNodeAsync(node));
@@ -921,7 +890,7 @@ public partial class MainWindow : Window
 			}
 		}
 		bool typing = e.Source is TextBox;
-		Func<Task> func = Shortcut(e.Key, e.KeyModifiers, typing);
+		Func<Task>? func = Shortcut(e.Key, e.KeyModifiers, typing);
 		if (func != null)
 		{
 			e.Handled = true;
@@ -950,26 +919,8 @@ public partial class MainWindow : Window
 		{
 			return RefreshAsync;
 		}
-		bool flag = IsExplorer;
-		if (flag)
-		{
-			bool flag2;
-			switch (id)
-			{
-			case "move":
-			case "placesRight":
-			case "compareFolders":
-			case "compareFiles":
-			case "swap":
-				flag2 = true;
-				break;
-			default:
-				flag2 = false;
-				break;
-			}
-			flag = flag2;
-		}
-		if (flag)
+		// V Exploreru není druhý panel.
+		if (IsExplorer && id is "move" or "placesRight" or "compareFolders" or "compareFiles" or "swap")
 		{
 			return null;
 		}
@@ -1064,8 +1015,8 @@ public partial class MainWindow : Window
 			{
 				break;
 			}
-			FileEntry current = tab.Current;
-			if ((object)current != null)
+			FileEntry? current = tab.Current;
+			if (current is not null)
 			{
 				return Do(() =>
 				{
@@ -1086,10 +1037,10 @@ public partial class MainWindow : Window
 		{
 			return null;
 		}
-		string text = _state.Shortcuts.Find(ShortcutScope.Main, key, mods);
-		if (text != null)
+		string? command = _state.Shortcuts.Find(ShortcutScope.Main, key, mods);
+		if (command != null)
 		{
-			return Command(text);
+			return Command(command);
 		}
 		if (typing || !panel.List.IsFocused)
 		{
@@ -1115,8 +1066,8 @@ public partial class MainWindow : Window
 				break;
 			case Key.Return:
 			{
-				FileEntry current = tab.Current;
-				if ((object)current != null)
+				FileEntry? current = tab.Current;
+				if (current is not null)
 				{
 					return () => OpenAsync(panel, current);
 				}
@@ -1167,24 +1118,20 @@ public partial class MainWindow : Window
 		catch (OperationCanceledException)
 		{
 		}
-		catch (Exception ex2)
+		catch (Exception ex)
 		{
-			await Dialogs.MessageAsync(this, L.T("Nepovedlo se"), ex2.Message);
+			await Dialogs.MessageAsync(this, L.T("Nepovedlo se"), ex.Message);
 		}
 	}
 
 	private async Task RefreshAsync()
 	{
-		PanelView[] array = new PanelView[2] { Left, Right };
-		foreach (PanelView panelView in array)
+		foreach (PanelView panel in new[] { Left, Right })
 		{
-			if (panelView.IsVisible)
+			// Před obnovením záložek ještě žádná není.
+			if (panel.IsVisible && panel.Vm.Tab is { } tab)
 			{
-				TabVm tab = panelView.Vm.Tab;
-				if (tab != null)
-				{
-					await tab.ReloadAsync();
-				}
+				await tab.ReloadAsync();
 			}
 		}
 	}
@@ -1211,18 +1158,9 @@ public partial class MainWindow : Window
 		{
 			bool local = tab.FileSystem is LocalFileSystem;
 			string path = await DownloadAsync(tab.FileSystem, entry);
-			IFileSystem fileSystem = _state.OpenArchive(path);
-			IFileSystem fileSystem3;
-			if (!local)
-			{
-				IFileSystem fileSystem2 = new ReadOnlyFileSystem(fileSystem);
-				fileSystem3 = fileSystem2;
-			}
-			else
-			{
-				fileSystem3 = fileSystem;
-			}
-			await tab.GoAsync(new Place(new Twinfile.Core.FileSystems.Location(fileSystem3, "/"), tab.Place, entry.Name));
+			IFileSystem archive = _state.OpenArchive(path)!;
+			// Archiv ze serveru je jen stažená kopie, změny by se do něj nedostaly.
+			await tab.GoAsync(new Place(new Twinfile.Core.FileSystems.Location(local ? archive : new ReadOnlyFileSystem(archive), "/"), tab.Place, entry.Name));
 		}
 		else
 		{
@@ -1230,7 +1168,7 @@ public partial class MainWindow : Window
 			Process.Start(new ProcessStartInfo(text)
 			{
 				UseShellExecute = true,
-				WorkingDirectory = System.IO.Path.GetDirectoryName(text)
+				WorkingDirectory = Path.GetDirectoryName(text)
 			})?.Dispose();
 		}
 	}
@@ -1241,12 +1179,12 @@ public partial class MainWindow : Window
 		{
 			return entry.Path;
 		}
-		string path = null;
-		if ((object)(await _jobs.RunAsync(L.F($"Stahuji {entry.Name}"), async (JobVm job) =>
+		string path = "";
+		if ((await _jobs.RunAsync(L.F($"Stahuji {entry.Name}"), async (JobVm job) =>
 		{
 			path = await _state.MaterializeAsync(fs, entry, job.Token);
 			return new OperationResult(1, 0, Array.Empty<OperationError>());
-		}, fs)) != null)
+		}, fs)) is not null)
 		{
 			return path;
 		}
@@ -1256,8 +1194,8 @@ public partial class MainWindow : Window
 	private async Task ViewAsync()
 	{
 		TabVm tab = _active.Vm.Tab;
-		FileEntry current = tab.Current;
-		if ((object)current != null && !current.IsDirectory)
+		FileEntry? current = tab.Current;
+		if (current is not null && !current.IsDirectory)
 		{
 			await ViewFileAsync(tab.FileSystem, current);
 		}
@@ -1265,14 +1203,14 @@ public partial class MainWindow : Window
 
 	private async Task ViewFileAsync(IFileSystem fs, FileEntry entry)
 	{
-		string text = await DownloadAsync(fs, entry);
+		string path = await DownloadAsync(fs, entry);
 		if (string.IsNullOrWhiteSpace(_state.Settings.Viewer))
 		{
-			new ViewerWindow(text, entry.Name).Show(this);
+			new ViewerWindow(path, entry.Name).Show(this);
 		}
 		else
 		{
-			StartProgram(_state.Settings.Viewer, text);
+			StartProgram(_state.Settings.Viewer, path);
 		}
 	}
 
@@ -1295,8 +1233,8 @@ public partial class MainWindow : Window
 	private async Task EditAsync()
 	{
 		TabVm tab = _active.Vm.Tab;
-		FileEntry entry = tab.Current;
-		if ((object)entry != null && !entry.IsDirectory)
+		FileEntry? entry = tab.Current;
+		if (entry is not null && !entry.IsDirectory)
 		{
 			if (tab.FileSystem is LocalFileSystem)
 			{
@@ -1311,8 +1249,8 @@ public partial class MainWindow : Window
 
 	private void OpenInEditor(string path)
 	{
-		string text = _state.Settings.EditorFor(System.IO.Path.GetFileName(path)) ?? (OperatingSystem.IsWindows() ? "notepad.exe" : null);
-		if (text == null)
+		string? editor = _state.Settings.EditorFor(Path.GetFileName(path)) ?? (OperatingSystem.IsWindows() ? "notepad.exe" : null);
+		if (editor == null)
 		{
 			Process.Start(new ProcessStartInfo(path)
 			{
@@ -1321,7 +1259,7 @@ public partial class MainWindow : Window
 		}
 		else
 		{
-			StartProgram(text, path);
+			StartProgram(editor, path);
 		}
 	}
 
@@ -1344,30 +1282,19 @@ public partial class MainWindow : Window
 		}
 		string what = ((entries.Count == 1) ? ("„" + entries[0].Name + "“") : Format.Items(entries.Count));
 		string target = ((to.FileSystem is LocalFileSystem) ? to.Path : (to.FileSystem.DisplayName + ":" + to.Path));
-		bool flag = confirm;
-		if (flag)
-		{
-			flag = !(await Dialogs.ConfirmAsync(this, move ? L.T("Přesunout") : L.T("Kopírovat"), move ? L.F($"Přesunout {what} do\n{target}") : L.F($"Kopírovat {what} do\n{target}"), move ? L.T("Přesunout") : L.T("Kopírovat")));
-		}
-		if (flag)
+		if (confirm && !await Dialogs.ConfirmAsync(this, move ? L.T("Přesunout") : L.T("Kopírovat"), move ? L.F($"Přesunout {what} do\n{target}") : L.F($"Kopírovat {what} do\n{target}"), move ? L.T("Přesunout") : L.T("Kopírovat")))
 		{
 			return;
 		}
-		OperationResult result = await RunCopyAsync(move ? L.F($"Přesouvám {what} → {target}") : L.F($"Kopíruji {what} → {target}"), (CopyEngine engine, JobVm job) => engine.RunAsync(CopyEngine.Items(from, entries, to), move, job, job.Token), from.FileSystem, to.FileSystem);
-		if (move && (object)result != null)
+		OperationResult? result = await RunCopyAsync(move ? L.F($"Přesouvám {what} → {target}") : L.F($"Kopíruji {what} → {target}"), (CopyEngine engine, JobVm job) => engine.RunAsync(CopyEngine.Items(from, entries, to), move, job, job.Token), from.FileSystem, to.FileSystem);
+		if (move && result is { Errors.Count: 0, Skipped: 0 })
 		{
-			IReadOnlyList<OperationError> errors = result.Errors;
-			if (errors != null && errors.Count == 0 && result.Skipped == 0)
+			foreach (FileEntry entry in entries)
 			{
-				foreach (FileEntry entry in entries)
+				if (_state.Tags.Get(from.FileSystem, entry.Path) is { } tag)
 				{
-					TagColor? tagColor = _state.Tags.Get(from.FileSystem, entry.Path);
-					if (tagColor.HasValue)
-					{
-						TagColor valueOrDefault = tagColor.GetValueOrDefault();
-						_state.Tags.Set(from.FileSystem, new string[] { entry.Path }, null);
-						_state.Tags.Set(to.FileSystem, new string[] { to.Child(entry.Name).Path }, valueOrDefault);
-					}
+					_state.Tags.Set(from.FileSystem, [entry.Path], null);
+					_state.Tags.Set(to.FileSystem, [to.Child(entry.Name).Path], tag);
 				}
 			}
 		}
@@ -1381,11 +1308,8 @@ public partial class MainWindow : Window
 		if (!IsExplorer)
 		{
 			TabVm tab = _active.Vm.Tab;
-			if (tab != null)
-			{
-				tab.Selected.Clear();
-				tab.SelectionChanged();
-			}
+			tab.Selected.Clear();
+			tab.SelectionChanged();
 		}
 	}
 
@@ -1397,7 +1321,7 @@ public partial class MainWindow : Window
 
 	private async Task ShowErrorsAsync(OperationResult? result)
 	{
-		if ((object)result != null && result.Errors.Count != 0)
+		if (result is not null && result.Errors.Count != 0)
 		{
 			IEnumerable<string> values = from e in result.Errors.Take(200)
 				select e.Path + "\n    " + e.Message;
@@ -1414,21 +1338,17 @@ public partial class MainWindow : Window
 			return;
 		}
 		RequireWritable(tab.FileSystem);
-		bool recycle = !permanent && tab.FileSystem is LocalFileSystem && RecycleBin.IsSupported && !tab.Location.Path.StartsWith("\\\\", StringComparison.Ordinal) && new DriveInfo(System.IO.Path.GetPathRoot(tab.Location.Path)).DriveType == DriveType.Fixed;
+		bool recycle = !permanent && tab.FileSystem is LocalFileSystem && RecycleBin.IsSupported && !tab.Location.Path.StartsWith("\\\\", StringComparison.Ordinal) && new DriveInfo(Path.GetPathRoot(tab.Location.Path)!).DriveType == DriveType.Fixed;
 		string what = ((entries.Count == 1) ? ("„" + entries[0].Name + "“") : Format.Items(entries.Count));
-		string text = (recycle ? L.F($"Přesunout {what} do koše?") : L.F($"Smazat {what} natrvalo? Tohle nejde vrátit."));
-		bool flag = !recycle || _state.Settings.ConfirmRecycle;
-		if (flag)
-		{
-			flag = !(await Dialogs.ConfirmAsync(this, L.T("Smazat"), text, recycle ? L.T("Do koše") : L.T("Smazat natrvalo")));
-		}
-		if (flag)
+		string question = recycle ? L.F($"Přesunout {what} do koše?") : L.F($"Smazat {what} natrvalo? Tohle nejde vrátit.");
+		bool ask = !recycle || _state.Settings.ConfirmRecycle;
+		if (ask && !await Dialogs.ConfirmAsync(this, L.T("Smazat"), question, recycle ? L.T("Do koše") : L.T("Smazat natrvalo")))
 		{
 			return;
 		}
 		IFileSystem fs = tab.FileSystem;
-		string next = tab.Rows.Skip(tab.Cursor).Concat(tab.Rows.Take(tab.Cursor).Reverse()).FirstOrDefault((FileEntry r) => !entries.Contains(r))?.Name;
-		OperationResult result = await _jobs.RunAsync(L.F($"Mažu {what}"), async (JobVm job) =>
+		string? next = tab.Rows.Skip(tab.Cursor).Concat(tab.Rows.Take(tab.Cursor).Reverse()).FirstOrDefault((FileEntry r) => !entries.Contains(r))?.Name;
+		OperationResult? result = await _jobs.RunAsync(L.F($"Mažu {what}"), async (JobVm job) =>
 		{
 			if (recycle)
 			{
@@ -1436,25 +1356,21 @@ public partial class MainWindow : Window
 				return new OperationResult(entries.Count, 0, Array.Empty<OperationError>());
 			}
 			List<OperationError> errors = new List<OperationError>();
-			OperationResult result2;
-			await using (IWriteBatch batch = await fs.BeginBatchAsync(job.Token))
+			await using IWriteBatch batch = await fs.BeginBatchAsync(job.Token);
+			foreach (FileEntry e in entries)
 			{
-				foreach (FileEntry e in entries)
+				job.Token.ThrowIfCancellationRequested();
+				try
 				{
-					job.Token.ThrowIfCancellationRequested();
-					try
-					{
-						await fs.DeleteAsync(e, job.Token);
-					}
-					catch (Exception ex) when (!(ex is OperationCanceledException))
-					{
-						errors.Add(new OperationError(e.Path, ex.Message));
-					}
+					await fs.DeleteAsync(e, job.Token);
 				}
-				await batch.CommitAsync(job.Token);
-				result2 = new OperationResult(entries.Count - errors.Count, 0, errors);
+				catch (Exception ex) when (ex is not OperationCanceledException)
+				{
+					errors.Add(new OperationError(e.Path, ex.Message));
+				}
 			}
-			return result2;
+			await batch.CommitAsync(job.Token);
+			return new OperationResult(entries.Count - errors.Count, 0, errors);
 		}, fs);
 		await tab.ReloadAsync(next);
 		await RefreshAsync();
@@ -1464,13 +1380,13 @@ public partial class MainWindow : Window
 	private async Task RenameAsync()
 	{
 		TabVm tab = _active.Vm.Tab;
-		FileEntry entry = tab.Current;
-		if ((object)entry == null)
+		FileEntry? entry = tab.Current;
+		if (entry is null)
 		{
 			return;
 		}
 		RequireWritable(tab.FileSystem);
-		string name = await Dialogs.PromptAsync(this, L.T("Přejmenovat"), L.T("Nové jméno"), entry.Name, L.T("Přejmenovat"), !entry.IsDirectory);
+		string? name = await Dialogs.PromptAsync(this, L.T("Přejmenovat"), L.T("Nové jméno"), entry.Name, L.T("Přejmenovat"), !entry.IsDirectory);
 		if (name != null && !(name == entry.Name))
 		{
 			CopyEngine.CheckName(tab.FileSystem, name);
@@ -1485,12 +1401,12 @@ public partial class MainWindow : Window
 	{
 		TabVm tab = _active.Vm.Tab;
 		RequireWritable(tab.FileSystem);
-		string name = await Dialogs.PromptAsync(this, L.T("Nová složka"), L.T("Jméno složky"), L.T("Nová složka"), L.T("Vytvořit"));
+		string? name = await Dialogs.PromptAsync(this, L.T("Nová složka"), L.T("Jméno složky"), L.T("Nová složka"), L.T("Vytvořit"));
 		if (name != null)
 		{
 			CopyEngine.CheckName(tab.FileSystem, name);
 			string path = tab.Location.Child(name).Path;
-			if ((object)(await tab.FileSystem.FindAsync(path)) != null)
+			if ((await tab.FileSystem.FindAsync(path)) is not null)
 			{
 				throw new IOException(L.F($"„{name}“ už existuje."));
 			}
@@ -1507,13 +1423,13 @@ public partial class MainWindow : Window
 		{
 			return;
 		}
-		TabVm target = (IsExplorer ? tab : Other.Vm.Tab);
+		TabVm? target = (IsExplorer ? tab : Other.Vm.Tab);
 		if (!(target.FileSystem is LocalFileSystem))
 		{
 			throw new NotSupportedException(L.T("ZIP jde vytvořit jen ve složce na disku."));
 		}
-		string value = ((entries.Count == 1) ? System.IO.Path.GetFileNameWithoutExtension(entries[0].Name) : tab.Title) + ".zip";
-		string name = await Dialogs.PromptAsync(this, L.T("Sbalit do ZIP"), L.F($"Vytvořit archiv ve složce {target.Location.Path}"), value, L.T("Sbalit"), selectStem: true);
+		string value = ((entries.Count == 1) ? Path.GetFileNameWithoutExtension(entries[0].Name) : tab.Title) + ".zip";
+		string? name = await Dialogs.PromptAsync(this, L.T("Sbalit do ZIP"), L.F($"Vytvořit archiv ve složce {target.Location.Path}"), value, L.T("Sbalit"), selectStem: true);
 		if (name == null)
 		{
 			return;
@@ -1529,15 +1445,15 @@ public partial class MainWindow : Window
 			throw new IOException(L.F($"„{name}“ už existuje. Do hotového archivu soubory přidáš tak, že ho otevřeš a zkopíruješ je dovnitř."));
 		}
 		ZipFileSystem.CreateEmpty(path);
-		IFileSystem zip = _state.OpenArchive(path);
-		OperationResult result = null;
+		IFileSystem zip = _state.OpenArchive(path)!;
+		OperationResult? result = null;
 		try
 		{
 			result = await RunCopyAsync(L.F($"Balím {name}"), (CopyEngine engine, JobVm job) => engine.RunAsync(CopyEngine.Items(tab.Location, entries, new Twinfile.Core.FileSystems.Location(zip, "/")), move: false, job, job.Token), tab.FileSystem);
 		}
 		finally
 		{
-			if ((object)result == null)
+			if (result is null)
 			{
 				File.Delete(path);
 			}
@@ -1548,14 +1464,11 @@ public partial class MainWindow : Window
 
 	private async Task SwapAsync()
 	{
-		TabVm tab = Left.Vm.Tab;
-		TabVm tab2 = Right.Vm.Tab;
-		TabVm b = tab2;
-		Place place = tab.Place;
-		Place place2 = b.Place;
-		Place left = place;
-		await tab.GoAsync(place2);
-		await b.GoAsync(left);
+		TabVm left = Left.Vm.Tab;
+		TabVm right = Right.Vm.Tab;
+		Place place = left.Place;
+		await left.GoAsync(right.Place);
+		await right.GoAsync(place);
 	}
 
 	private async Task<List<IStorageItem>> StorageItemsAsync(IEnumerable<FileEntry> entries)
@@ -1563,11 +1476,12 @@ public partial class MainWindow : Window
 		List<IStorageItem> items = new List<IStorageItem>();
 		foreach (FileEntry entry in entries)
 		{
-			IStorageItem storageItem = ((!entry.IsDirectory) ? ((IStorageItem)(await StorageProvider.TryGetFileFromPathAsync(entry.Path))) : ((IStorageItem)(await StorageProvider.TryGetFolderFromPathAsync(entry.Path))));
-			IStorageItem storageItem2 = storageItem;
-			if (storageItem2 != null)
+			IStorageItem? item = entry.IsDirectory
+				? await StorageProvider.TryGetFolderFromPathAsync(entry.Path)
+				: await StorageProvider.TryGetFileFromPathAsync(entry.Path);
+			if (item != null)
 			{
-				items.Add(storageItem2);
+				items.Add(item);
 			}
 		}
 		return items;
@@ -1596,12 +1510,12 @@ public partial class MainWindow : Window
 	private async Task ClipboardPasteAsync()
 	{
 		Twinfile.Core.FileSystems.Location target = _active.Vm.Tab.Location;
-		IStorageItem[] items = ((Clipboard != null) ? (await Clipboard.TryGetFilesAsync()) : null);
-		List<FileEntry> list = await PathsAsync(items);
-		FileClip clip = _clip;
-		if ((object)clip == null || (list.Count != 0 && !list.Select((FileEntry e) => e.Path).ToHashSet().SetEquals(clip.Entries.Select((FileEntry e) => e.Path))))
+		IStorageItem[]? items = ((Clipboard != null) ? (await Clipboard.TryGetFilesAsync()) : null);
+		List<FileEntry> copied = await PathsAsync(items);
+		FileClip? clip = _clip;
+		if (clip is null || (copied.Count != 0 && !copied.Select((FileEntry e) => e.Path).ToHashSet().SetEquals(clip.Entries.Select((FileEntry e) => e.Path))))
 		{
-			await TransferAsync(new Twinfile.Core.FileSystems.Location(LocalFileSystem.Instance, ""), list, target, move: false, confirm: false);
+			await TransferAsync(new Twinfile.Core.FileSystems.Location(LocalFileSystem.Instance, ""), copied, target, move: false, confirm: false);
 			return;
 		}
 		if (clip.Cut)
@@ -1614,19 +1528,11 @@ public partial class MainWindow : Window
 	private static async Task<List<FileEntry>> PathsAsync(IEnumerable<IStorageItem>? items)
 	{
 		List<FileEntry> result = new List<FileEntry>();
-		FileEntry fileEntry = default;
-		foreach (IStorageItem item in items ?? Array.Empty<IStorageItem>())
+		foreach (IStorageItem item in items ?? [])
 		{
-			string text = item.TryGetLocalPath();
-			bool flag = text != null;
-			if (flag)
+			if (item.TryGetLocalPath() is { } path && await LocalFileSystem.Instance.FindAsync(Path.TrimEndingDirectorySeparator(path)) is { } entry)
 			{
-				fileEntry = await LocalFileSystem.Instance.FindAsync(System.IO.Path.TrimEndingDirectorySeparator(text));
-				flag = (object)fileEntry != null;
-			}
-			if (flag)
-			{
-				result.Add(fileEntry);
+				result.Add(entry);
 			}
 		}
 		return result;
@@ -1709,15 +1615,15 @@ public partial class MainWindow : Window
 	{
 		e.Handled = true;
 		TabVm tab = panel.Vm.Tab;
-		FileEntry folder = panel.List.FolderAt(e.GetPosition(panel.List));
-		Twinfile.Core.FileSystems.Location target = (((object)folder == null) ? tab.Location : (tab.Location with
+		FileEntry? folder = panel.List.FolderAt(e.GetPosition(panel.List));
+		Twinfile.Core.FileSystems.Location? target = ((folder is null) ? tab.Location : (tab.Location with
 		{
 			Path = folder.Path
 		}));
-		FileClip drag = _drag;
-		if ((object)drag != null)
+		FileClip? drag = _drag;
+		if (drag is not null)
 		{
-			if (!(drag.Source == target) && ((object)folder == null || !drag.Entries.Any((FileEntry x) => x.Path == folder.Path)))
+			if (!(drag.Source == target) && (folder is null || !drag.Entries.Any((FileEntry x) => x.Path == folder.Path)))
 			{
 				await TransferAsync(drag.Source, drag.Entries, target, e.KeyModifiers.HasFlag(KeyModifiers.Shift), confirm: true);
 			}
@@ -1731,11 +1637,10 @@ public partial class MainWindow : Window
 
 	private async Task CompareFoldersAsync()
 	{
-		TabVm? tab = Left.Vm.Tab;
-		TabVm tab2 = Right.Vm.Tab;
-		TabVm tabVm = tab;
-		HashSet<string> selected = tabVm.Selected.Concat(tab2.Selected).ToHashSet();
-		CompareWindow compareWindow = new CompareWindow(_state, _jobs, tabVm.Location, tab2.Location, selected);
+		TabVm left = Left.Vm.Tab;
+		TabVm right = Right.Vm.Tab;
+		HashSet<string> selected = left.Selected.Concat(right.Selected).ToHashSet();
+		CompareWindow compareWindow = new CompareWindow(_state, _jobs, left.Location, right.Location, selected);
 		compareWindow.Changed += async () =>
 		{
 			await RefreshAsync();
@@ -1748,41 +1653,24 @@ public partial class MainWindow : Window
 	private async Task CompareFilesAsync()
 	{
 		TabVm tab = Active.Vm.Tab;
-		TabVm tab2 = Other.Vm.Tab;
+		TabVm other = Other.Vm.Tab;
 		if (tab.Selected.Count == 2 && tab.Targets.All((FileEntry t) => !t.IsDirectory))
 		{
 			await DiffWindow.OpenAsync(this, _state, tab.FileSystem, tab.Targets[0], tab.FileSystem, tab.Targets[1]);
 			return;
 		}
-		TabVm? tab3 = Left.Vm.Tab;
-		TabVm tab4 = Right.Vm.Tab;
-		TabVm tabVm = tab3;
-		FileEntry name = tab.Current;
-		if ((object)name == null || name.IsDirectory)
+		FileEntry? current = tab.Current;
+		if (current is null || current.IsDirectory)
 		{
 			throw new InvalidOperationException(L.T("Postav kurzor na soubor, který chceš porovnat."));
 		}
-		FileEntry fileEntry = tab2.Rows.FirstOrDefault((FileEntry fileEntry4) => fileEntry4.Name == name.Name && !fileEntry4.IsDirectory) ?? tab2.Current;
-		if ((object)fileEntry == null || fileEntry.IsDirectory)
+		FileEntry? counterpart = other.Rows.FirstOrDefault((FileEntry e) => e.Name == current.Name && !e.IsDirectory) ?? other.Current;
+		if (counterpart is null || counterpart.IsDirectory)
 		{
 			throw new InvalidOperationException(L.T("V druhém panelu není soubor, se kterým by šlo porovnávat."));
 		}
-		FileEntry r;
-		FileEntry l;
-		if (Active != Left)
-		{
-			FileEntry fileEntry2 = name;
-			r = fileEntry2;
-			l = fileEntry;
-		}
-		else
-		{
-			FileEntry fileEntry3 = name;
-			FileEntry fileEntry2 = fileEntry;
-			r = fileEntry2;
-			l = fileEntry3;
-		}
-		await DiffWindow.OpenAsync(this, _state, tabVm.FileSystem, l, tab4.FileSystem, r);
+		(FileEntry left, FileEntry right) = Active == Left ? (current, counterpart) : (counterpart, current);
+		await DiffWindow.OpenAsync(this, _state, Left.Vm.Tab.FileSystem, left, Right.Vm.Tab.FileSystem, right);
 	}
 
 	private string RequireLocalFolder()
@@ -1837,10 +1725,9 @@ public partial class MainWindow : Window
 	private void ShowPlaces(PanelView panel, Control anchor)
 	{
 		MenuFlyout menuFlyout = new MenuFlyout();
-		foreach (var item in QuickPlaces().Concat(Drives()))
+		foreach ((string name, string path) in QuickPlaces().Concat(Drives()))
 		{
-			var (text, path) = item;
-			menuFlyout.Items.Add(Item(text, () => panel.Vm.Tab.GoAsync(new Twinfile.Core.FileSystems.Location(LocalFileSystem.Instance, path))));
+			menuFlyout.Items.Add(Item(name, () => panel.Vm.Tab.GoAsync(new Twinfile.Core.FileSystems.Location(LocalFileSystem.Instance, path))));
 		}
 		menuFlyout.Items.Add(new Separator());
 		foreach (ConnectionProfile c in _state.Settings.Connections)
@@ -1860,10 +1747,10 @@ public partial class MainWindow : Window
 		}
 		menuFlyout.Items.Add(Item(L.T("Nové připojení…"), NewConnectionAsync));
 		menuFlyout.ShowAt(anchor);
-		MenuItem Item(string text2, Func<Task> action)
+		MenuItem Item(string header, Func<Task> action)
 		{
 			MenuItem menuItem2 = new MenuItem();
-			menuItem2.Header = text2.Replace("_", "__");
+			menuItem2.Header = header.Replace("_", "__");
 			menuItem2.Click += async (object? _, RoutedEventArgs _) =>
 			{
 				panel.List.Focus();
@@ -1875,46 +1762,27 @@ public partial class MainWindow : Window
 
 	private async Task EditConnectionAsync(ConnectionProfile profile)
 	{
-		(ConnectionProfile, string, bool)? tuple = await Dialogs.ConnectionAsync(this, profile);
-		if (tuple.HasValue)
+		if (await Dialogs.ConnectionAsync(this, profile) is var (edited, secret, remember))
 		{
-			(ConnectionProfile, string, bool) valueOrDefault = tuple.GetValueOrDefault();
-			ConnectionProfile item = valueOrDefault.Item1;
-			string item2 = valueOrDefault.Item2;
-			bool item3 = valueOrDefault.Item3;
-			string address = item.Address;
-			int port = item.Port;
-			string address2 = profile.Address;
-			int port2 = profile.Port;
-			if (address != address2 || port != port2 || item.Kind != profile.Kind)
+			// Na jiném serveru nebo portu odpovídá jiný klíč, ověří se znovu.
+			if (edited.Address != profile.Address || edited.Port != profile.Port || edited.Kind != profile.Kind)
 			{
 				profile.HostFingerprint = null;
 			}
-			ConnectionProfile connectionProfile = profile;
-			ConnectionProfile connectionProfile2 = profile;
-			ConnectionKind kind = item.Kind;
-			address2 = item.Name;
-			address = item.Address;
-			port2 = item.Port;
-			profile.Kind = kind;
-			connectionProfile.Name = address2;
-			connectionProfile2.Address = address;
-			profile.Port = port2;
-			connectionProfile2 = profile;
-			connectionProfile = profile;
-			address = item.User;
-			address2 = item.PrivateKeyPath;
-			string region = item.Region;
-			connectionProfile2.User = address;
-			connectionProfile.PrivateKeyPath = address2;
-			profile.Region = region;
-			if (!item3)
+			profile.Kind = edited.Kind;
+			profile.Name = edited.Name;
+			profile.Address = edited.Address;
+			profile.Port = edited.Port;
+			profile.User = edited.User;
+			profile.PrivateKeyPath = edited.PrivateKeyPath;
+			profile.Region = edited.Region;
+			if (!remember)
 			{
 				profile.ProtectedSecret = null;
 			}
-			else if (!string.IsNullOrEmpty(item2))
+			else if (!string.IsNullOrEmpty(secret))
 			{
-				profile.ProtectedSecret = Secrets.Protect(item2);
+				profile.ProtectedSecret = Secrets.Protect(secret);
 			}
 			_state.Forget(profile);
 			ReleaseServers();
@@ -1949,10 +1817,8 @@ public partial class MainWindow : Window
 
 	private async Task NewConnectionAsync()
 	{
-		(ConnectionProfile, string, bool)? tuple = await Dialogs.ConnectionAsync(this);
-		if (tuple.HasValue)
+		if (await Dialogs.ConnectionAsync(this) is var (profile, secret, remember))
 		{
-			var (profile, secret, remember) = tuple.GetValueOrDefault();
 			await ConnectAsync(_active, profile, secret);
 			if (remember)
 			{
@@ -1968,8 +1834,7 @@ public partial class MainWindow : Window
 	{
 		if (secret == null && profile.ProtectedSecret == null && profile.Kind != ConnectionKind.Smb && !(profile.Kind != ConnectionKind.Sftp && Connections.IsAnonymous(profile)) && !_state.IsConnected(profile))
 		{
-			string text = ((profile.PrivateKeyPath != null) ? "" : (await Dialogs.PromptAsync(this, profile.Name, (profile.Kind == ConnectionKind.S3) ? "Secret key" : L.T("Heslo"), "", L.T("Připojit"), selectStem: false, password: true)));
-			secret = text;
+			secret = ((profile.PrivateKeyPath != null) ? "" : (await Dialogs.PromptAsync(this, profile.Name, (profile.Kind == ConnectionKind.S3) ? "Secret key" : L.T("Heslo"), "", L.T("Připojit"), selectStem: false, password: true)));
 			if (secret == null)
 			{
 				throw new OperationCanceledException();
@@ -2014,12 +1879,11 @@ public partial class MainWindow : Window
 
 	private void BuildContextMenu(PanelView panel)
 	{
-		ContextMenu contextMenu = panel.List.ContextMenu;
+		ContextMenu contextMenu = panel.List.ContextMenu!;
 		TabVm tab = panel.Vm.Tab;
 		contextMenu.Items.Clear();
-		FileEntry current = tab.Current;
-		MenuItem pin;
-		if ((object)current != null)
+		FileEntry? current = tab.Current;
+		if (current is not null)
 		{
 			Add(contextMenu, L.T("Otevřít"), "Enter", () => OpenAsync(panel, current));
 			if (current.IsDirectory)
@@ -2032,28 +1896,13 @@ public partial class MainWindow : Window
 					}
 				}));
 			}
-			bool flag = CanUseWindowsShell(tab);
-			string text = System.IO.Path.GetExtension(current.Name).ToLowerInvariant();
-			if (flag && !current.IsDirectory)
+			if (OperatingSystem.IsWindows() && CanUseWindowsShell(tab) && !current.IsDirectory)
 			{
 				Add(contextMenu, L.T("Otevřít v programu…"), null, Do(() =>
 				{
 					WindowsShell.OpenWith(this, current.Path);
 				}));
-				bool flag2;
-				switch (text)
-				{
-				case ".exe":
-				case ".bat":
-				case ".cmd":
-				case ".msc":
-					flag2 = true;
-					break;
-				default:
-					flag2 = false;
-					break;
-				}
-				if (flag2)
+				if (Path.GetExtension(current.Name).ToLowerInvariant() is ".exe" or ".bat" or ".cmd" or ".msc")
 				{
 					Add(contextMenu, L.T("Spustit jako správce"), null, Do(() =>
 					{
@@ -2064,11 +1913,10 @@ public partial class MainWindow : Window
 			if (!current.IsDirectory && tab.FileSystem is LocalFileSystem && Archives.TryOpen(current.Name) != null)
 			{
 				Add(contextMenu, L.T("Rozbalit sem"), null, () => ExtractAsync(current, null));
-				string folder = System.IO.Path.GetFileNameWithoutExtension(current.Name);
+				string folder = Path.GetFileNameWithoutExtension(current.Name);
 				if (folder.EndsWith(".tar", StringComparison.OrdinalIgnoreCase))
 				{
-					string text2 = folder;
-					folder = text2.Substring(0, text2.Length - 4);
+					folder = folder[..^4];
 				}
 				Add(contextMenu, L.F($"Rozbalit do složky „{folder}“"), null, () => ExtractAsync(current, folder));
 			}
@@ -2087,14 +1935,14 @@ public partial class MainWindow : Window
 			if (current.IsDirectory && tab.FileSystem is LocalFileSystem)
 			{
 				Add(contextMenu, L.T("Otevřít terminál zde"), null, () => OpenTerminalAsync(current.Path));
-				pin = new MenuItem
+				MenuItem pin = new MenuItem
 				{
 					Header = L.T("Připnout do")
 				};
-				Target(L.T("Rychlý přístup"), _state.Settings.Pinned);
+				Target(pin, L.T("Rychlý přístup"), _state.Settings.Pinned);
 				foreach (SidebarSection section in _state.Settings.Sections)
 				{
-					Target(section.Name, section.Folders);
+					Target(pin, section.Name, section.Folders);
 				}
 				pin.Items.Add(new Separator());
 				Add(pin, L.T("Nová sekce…"), null, () => NewSectionAsync(current.Path));
@@ -2111,14 +1959,14 @@ public partial class MainWindow : Window
 		}
 		Add(contextMenu, L.T("Vložit"), "Ctrl+V", ClipboardPasteAsync);
 		contextMenu.Items.Add(new Separator());
-		FileEntry entry = tab.Current;
-		if ((object)entry != null)
+		FileEntry? entry = tab.Current;
+		if (entry is not null)
 		{
 			MenuItem menuItem = new MenuItem
 			{
 				Header = L.T("Štítek")
 			};
-			(string, TagColor)[] array = new (string, TagColor)[7]
+			foreach ((string name, TagColor color) in new[]
 			{
 				(L.T("Červený"), TagColor.Red),
 				(L.T("Oranžový"), TagColor.Orange),
@@ -2127,11 +1975,9 @@ public partial class MainWindow : Window
 				(L.T("Modrý"), TagColor.Blue),
 				(L.T("Fialový"), TagColor.Purple),
 				(L.T("Šedý"), TagColor.Gray)
-			};
-			for (int num = 0; num < array.Length; num++)
+			})
 			{
-				var (text3, color) = array[num];
-				Add(menuItem, text3, null, Do(() =>
+				Add(menuItem, name, null, Do(() =>
 				{
 					SetTag(color);
 				})).Icon = new Ellipse
@@ -2149,8 +1995,7 @@ public partial class MainWindow : Window
 			Add(contextMenu, L.T("Sbalit do ZIP"), _state.Shortcuts.Get("pack"), PackAsync);
 			Add(contextMenu, L.T("Kopírovat cestu"), null, async () =>
 			{
-				IClipboard clipboard = Clipboard;
-				if (clipboard != null)
+				if (Clipboard is { } clipboard)
 				{
 					await clipboard.SetTextAsync(string.Join(Environment.NewLine, tab.Targets.Select((FileEntry t) => t.Path)));
 				}
@@ -2167,7 +2012,7 @@ public partial class MainWindow : Window
 			Add(contextMenu, L.T("Smazat"), "Delete", () => DeleteAsync(permanent: false));
 		}
 		Add(contextMenu, L.T("Nová složka"), _state.Shortcuts.Get("newFolder"), NewFolderAsync);
-		if ((object)tab.Current == null)
+		if (tab.Current is null)
 		{
 			return;
 		}
@@ -2203,13 +2048,14 @@ public partial class MainWindow : Window
 			Left.List.InvalidateVisual();
 			Right.List.InvalidateVisual();
 		}
-		void Target(string name, List<string> folders)
+		void Target(MenuItem parent, string name, List<string> folders)
 		{
-			Add(pin, folders.Contains(current.Path) ? ("✓ " + name) : name, null, Do(() =>
+			string path = tab.Current!.Path;
+			Add(parent, folders.Contains(path) ? ("✓ " + name) : name, null, Do(() =>
 			{
-				if (!folders.Remove(current.Path))
+				if (!folders.Remove(path))
 				{
-					folders.Add(current.Path);
+					folders.Add(path);
 				}
 				SaveSidebar();
 			}));
@@ -2218,11 +2064,7 @@ public partial class MainWindow : Window
 
 	private static bool CanUseWindowsShell(TabVm tab)
 	{
-		if (OperatingSystem.IsWindows() && tab.FileSystem is LocalFileSystem)
-		{
-			return (object)tab.Current != null;
-		}
-		return false;
+		return OperatingSystem.IsWindows() && tab.FileSystem is LocalFileSystem && tab.Current is not null;
 	}
 
 	private async void ShowWindowsMenu(bool extended)
@@ -2231,8 +2073,8 @@ public partial class MainWindow : Window
 		{
 			if (OperatingSystem.IsWindows())
 			{
-				List<string> list = _active.Vm.Tab.Targets.Select((FileEntry t) => t.Path).ToList();
-				if (list.Count != 0 && WindowsShell.ShowMenu(this, list, extended))
+				List<string> paths = _active.Vm.Tab.Targets.Select((FileEntry t) => t.Path).ToList();
+				if (paths.Count != 0 && WindowsShell.ShowMenu(this, paths, extended))
 				{
 					await RenameAsync();
 				}
@@ -2258,13 +2100,12 @@ public partial class MainWindow : Window
 	private async Task ExtractAsync(FileEntry archive, string? folder)
 	{
 		TabVm tab = _active.Vm.Tab;
-		IFileSystem fs = _state.OpenArchive(archive.Path);
+		IFileSystem fs = _state.OpenArchive(archive.Path)!;
 		Twinfile.Core.FileSystems.Location target = tab.Location;
 		if (folder != null)
 		{
 			target = target.Child(folder);
-			FileEntry fileEntry = await target.FileSystem.FindAsync(target.Path);
-			if ((object)fileEntry != null && !fileEntry.IsDirectory)
+			if (await target.FileSystem.FindAsync(target.Path) is { IsDirectory: false })
 			{
 				throw new IOException(L.F($"„{folder}“ už existuje."));
 			}
@@ -2272,7 +2113,7 @@ public partial class MainWindow : Window
 		}
 		Twinfile.Core.FileSystems.Location root = new Twinfile.Core.FileSystems.Location(fs, fs.Root);
 		IReadOnlyList<FileEntry> entries = await fs.ListAsync(root.Path);
-		OperationResult result = await RunCopyAsync(L.F($"Rozbaluji {archive.Name}"), (CopyEngine engine, JobVm job) => engine.RunAsync(CopyEngine.Items(root, entries, target), move: false, job, job.Token), target.FileSystem);
+		OperationResult? result = await RunCopyAsync(L.F($"Rozbaluji {archive.Name}"), (CopyEngine engine, JobVm job) => engine.RunAsync(CopyEngine.Items(root, entries, target), move: false, job, job.Token), target.FileSystem);
 		await tab.ReloadAsync(folder);
 		await ShowErrorsAsync(result);
 	}

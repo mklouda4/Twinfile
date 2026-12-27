@@ -43,8 +43,7 @@ public static class JsonStore
 		}
 		try
 		{
-			T val = JsonSerializer.Deserialize<T>(File.ReadAllText(path), Options);
-			return (val != null) ? val : new T();
+			return JsonSerializer.Deserialize<T>(File.ReadAllText(path), Options) ?? new T();
 		}
 		catch (JsonException)
 		{
@@ -55,9 +54,9 @@ public static class JsonStore
 
 	public static void Save<T>(string path, T value)
 	{
-		Directory.CreateDirectory(Path.GetDirectoryName(path));
-		string text = path + ".tmp";
-		File.WriteAllText(text, JsonSerializer.Serialize(value, Options));
-		File.Move(text, path, overwrite: true);
+		Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+		string temp = path + ".tmp";
+		File.WriteAllText(temp, JsonSerializer.Serialize(value, Options));
+		File.Move(temp, path, overwrite: true);
 	}
 }

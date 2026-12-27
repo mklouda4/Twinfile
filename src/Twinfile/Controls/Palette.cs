@@ -16,8 +16,8 @@ public sealed record Palette(IBrush Back, IBrush Alternate, IBrush Ink, IBrush M
 
 	public static Palette ForTerminal()
 	{
-		TerminalScheme current = TerminalScheme.Current;
-		if ((object)current == null)
+		TerminalScheme? current = TerminalScheme.Current;
+		if (current is null)
 		{
 			return Current;
 		}
@@ -25,7 +25,7 @@ public sealed record Palette(IBrush Back, IBrush Alternate, IBrush Ink, IBrush M
 		Color color2 = Color.Parse(current.Ink);
 		Color ink = color2;
 		Color back = color;
-		bool flag = (double)(int)back.R * 0.3 + (double)(int)back.G * 0.59 + (double)(int)back.B * 0.11 < 128.0;
+		bool dark = (double)(int)back.R * 0.3 + (double)(int)back.G * 0.59 + (double)(int)back.B * 0.11 < 128.0;
 		return Current with
 		{
 			Back = B(current.Back),
@@ -34,8 +34,8 @@ public sealed record Palette(IBrush Back, IBrush Alternate, IBrush Ink, IBrush M
 			Muted = Between(0.6),
 			Line = Between(0.25),
 			Selection = Between(0.28),
-			Cursor = B(flag ? "#5CC8E8" : "#0B5C8A"),
-			Removed = B(flag ? "#FF8A7E" : "#B3261E")
+			Cursor = B(dark ? "#5CC8E8" : "#0B5C8A"),
+			Removed = B(dark ? "#FF8A7E" : "#B3261E")
 		};
 		IBrush Between(double part)
 		{

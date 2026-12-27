@@ -16,8 +16,9 @@ public sealed partial class PanelVm(AppState state) : ObservableObject
 {
 	public ObservableCollection<TabVm> Tabs { get; } = new ObservableCollection<TabVm>();
 
+	/// <summary>Otevřená záložka. Prázdná je jen do chvíle, než <see cref="RestoreAsync"/> založí první.</summary>
 	[ObservableProperty]
-	public partial TabVm? Tab { get; set; }
+	public partial TabVm Tab { get; set; } = null!;
 
 	[ObservableProperty]
 	public partial bool IsActive { get; set; }
@@ -32,8 +33,8 @@ public sealed partial class PanelVm(AppState state) : ObservableObject
 		{
 			while (true)
 			{
-				Place owner = p.Owner;
-				if ((object)owner == null)
+				Place? owner = p.Owner;
+				if (owner is null)
 				{
 					break;
 				}
@@ -46,9 +47,9 @@ public sealed partial class PanelVm(AppState state) : ObservableObject
 
 	public async Task RestoreAsync(IEnumerable<string> paths)
 	{
-		foreach (string item in paths.Where(Directory.Exists))
+		foreach (string path in paths.Where(Directory.Exists))
 		{
-			await AddTabAsync(new Place(new Location(LocalFileSystem.Instance, item)));
+			await AddTabAsync(new Place(new Location(LocalFileSystem.Instance, path)));
 		}
 		if (Tabs.Count == 0)
 		{
@@ -59,10 +60,10 @@ public sealed partial class PanelVm(AppState state) : ObservableObject
 
 	public async Task AddTabAsync(Place place)
 	{
-		TabVm tabVm = new TabVm(state, place);
-		Tabs.Add(tabVm);
-		Tab = tabVm;
-		await tabVm.ReloadAsync();
+		TabVm tab = new TabVm(state, place);
+		Tabs.Add(tab);
+		Tab = tab;
+		await tab.ReloadAsync();
 	}
 
 	/// <summary>Přepne na záložku s danou složkou, nebo ji otevře v nové.</summary>
@@ -89,10 +90,10 @@ public sealed partial class PanelVm(AppState state) : ObservableObject
 		}
 		if (Tabs.Count != 1)
 		{
-			int num = Tabs.IndexOf(tab);
+			int index = Tabs.IndexOf(tab);
 			if (Tab == tab)
 			{
-				Tab = Tabs[(num == Tabs.Count - 1) ? (num - 1) : (num + 1)];
+				Tab = Tabs[(index == Tabs.Count - 1) ? (index - 1) : (index + 1)];
 			}
 			Tabs.Remove(tab);
 			tab.Dispose();

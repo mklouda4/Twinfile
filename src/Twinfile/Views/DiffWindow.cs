@@ -59,7 +59,7 @@ public partial class DiffWindow : Window
 			{
 				Close();
 			}
-			string text = _shortcuts?.Find(ShortcutScope.Diff, e.Key, e.KeyModifiers);
+			string? text = _shortcuts?.Find(ShortcutScope.Diff, e.Key, e.KeyModifiers);
 			if (text != null)
 			{
 				List.Jump((text == "nextDifference") ? 1 : (-1));
@@ -77,43 +77,32 @@ public partial class DiffWindow : Window
 		{
 			string pathA = await Task.Run(() => state.MaterializeAsync(leftFs, l, CancellationToken.None));
 			string pathB = await Task.Run(() => state.MaterializeAsync(rightFs, r, CancellationToken.None));
-			(string, string) tuple = await Task.Run(() => (ReadText(pathA), ReadText(pathB)));
-			var (text, _) = tuple;
-			if (text != null)
+			(string? left, string? right) = await Task.Run(() => (ReadText(pathA), ReadText(pathB)));
+			// Null znamená, že to není text. Pak se porovnají jen bajty.
+			if (left != null && right != null)
 			{
-				string item = tuple.Item2;
-				if (item != null)
+				DiffWindow diffWindow = new DiffWindow
 				{
-					DiffWindow diffWindow = new DiffWindow
-					{
-						_a = TextDiff.SplitLines(text),
-						_b = TextDiff.SplitLines(item),
-						_shortcuts = state.Shortcuts
-					};
-					ToolTip.SetTip(diffWindow.Next, state.Shortcuts.Tip("nextDifference"));
-					ToolTip.SetTip(diffWindow.Previous, state.Shortcuts.Tip("previousDifference"));
-					diffWindow.LeftName.Text = leftName ?? l.Path;
-					diffWindow.RightName.Text = rightName ?? r.Path;
-					diffWindow.Show(owner);
-					await diffWindow.CompareAsync();
-					return;
-				}
+					_a = TextDiff.SplitLines(left),
+					_b = TextDiff.SplitLines(right),
+					_shortcuts = state.Shortcuts
+				};
+				ToolTip.SetTip(diffWindow.Next, state.Shortcuts.Tip("nextDifference"));
+				ToolTip.SetTip(diffWindow.Previous, state.Shortcuts.Tip("previousDifference"));
+				diffWindow.LeftName.Text = leftName ?? l.Path;
+				diffWindow.RightName.Text = rightName ?? r.Path;
+				diffWindow.Show(owner);
+				await diffWindow.CompareAsync();
+				return;
 			}
 		}
-		long? num = await Task.Run(() => FolderComparer.FirstDifferenceAsync(leftFs, l, rightFs, r, CancellationToken.None));
+		long? difference = await Task.Run(() => FolderComparer.FirstDifferenceAsync(leftFs, l, rightFs, r, CancellationToken.None));
 		string title = L.T("Porovnání souborů");
-		string text2 = $"{leftName ?? l.Path} ({Format.Size(l.Size)})\n{rightName ?? r.Path} ({Format.Size(r.Size)})\n\n";
-		string text3;
-		if (num.HasValue)
-		{
-			long valueOrDefault = num.GetValueOrDefault();
-			text3 = L.F(FormattableStringFactory.Create("Soubory se liší. První rozdíl je na pozici {0} (0x{1:X}).", valueOrDefault.ToString("#,0", Format.Culture), valueOrDefault));
-		}
-		else
-		{
-			text3 = L.T("Soubory jsou bajt po bajtu stejné.");
-		}
-		await Dialogs.MessageAsync(owner, title, text2 + text3);
+		string files = $"{leftName ?? l.Path} ({Format.Size(l.Size)})\n{rightName ?? r.Path} ({Format.Size(r.Size)})\n\n";
+		string result = difference is { } position
+			? L.F($"Soubory se liší. První rozdíl je na pozici {position.ToString("#,0", Format.Culture)} (0x{position:X}).")
+			: L.T("Soubory jsou bajt po bajtu stejné.");
+		await Dialogs.MessageAsync(owner, title, files + result);
 	}
 
 	private static string? ReadText(string path)

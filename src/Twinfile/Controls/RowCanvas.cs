@@ -179,7 +179,7 @@ public abstract class RowCanvas : Control
 
 	protected int? Moved(Key key)
 	{
-		int? num = key switch
+		int? row = key switch
 		{
 			Key.Up => (int?)(CursorRow - 1), 
 			Key.Down => CursorRow + 1, 
@@ -189,12 +189,7 @@ public abstract class RowCanvas : Control
 			Key.End => Count - 1, 
 			_ => null, 
 		};
-		if (num.HasValue)
-		{
-			int valueOrDefault = num.GetValueOrDefault();
-			return Math.Clamp(valueOrDefault, 0, Math.Max(0, Count - 1));
-		}
-		return null;
+		return row is { } r ? Math.Clamp(r, 0, Math.Max(0, Count - 1)) : null;
 	}
 
 	public override void Render(DrawingContext g)
@@ -233,7 +228,7 @@ public abstract class RowCanvas : Control
 			text = text.Substring(0, 2000);
 		}
 		(string, double, IBrush, bool, bool) key = (text, size, brush, mono, bold);
-		if (!_texts.TryGetValue(key, out FormattedText value))
+		if (!_texts.TryGetValue(key, out FormattedText? value))
 		{
 			if (_texts.Count > 2000)
 			{

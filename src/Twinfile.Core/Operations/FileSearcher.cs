@@ -70,26 +70,20 @@ public static class FileSearcher
 		}
 		async Task ReadAsync()
 		{
-			await foreach ((FileEntry, string) item in files.Reader.ReadAllAsync(stop.Token))
+			await foreach ((FileEntry entry, string directory) in files.Reader.ReadAllAsync(stop.Token))
 			{
-				FileEntry entry = item.Item1;
-				string directory = item.Item2;
-				string temporary = null;
+				string? temporary = null;
 				try
 				{
 					string path = entry.Path;
 					if (!(fs is LocalFileSystem))
 					{
-						string text;
-						temporary = (text = await download(entry, stop.Token));
-						path = text;
+						path = temporary = await download(entry, stop.Token);
 					}
 					using LargeFile largeFile = new LargeFile(path);
-					long? num = largeFile.Find(options.Text, 0L, options.MatchCase, null, stop.Token);
-					if (num.HasValue)
+					if (largeFile.Find(options.Text, 0L, options.MatchCase, null, stop.Token) is { } found)
 					{
-						long valueOrDefault = num.GetValueOrDefault();
-						onHit(new SearchHit(entry, directory, largeFile.ReadLines(largeFile.AlignToLine(valueOrDefault), 1)[0].Text.Trim()));
+						onHit(new SearchHit(entry, directory, largeFile.ReadLines(largeFile.AlignToLine(found), 1)[0].Text.Trim()));
 					}
 				}
 				catch (Exception e) when (CopyEngine.IsExpected(e, stop.Token))
@@ -108,39 +102,38 @@ public static class FileSearcher
 		async Task WalkAsync()
 		{
 			Stack<string> pending = new Stack<string>(new string[] { root.Path });
-			string directory;
-			while (pending.TryPop(out directory))
+			while (pending.TryPop(out string? directory))
 			{
 				stop.Token.ThrowIfCancellationRequested();
 				progress?.Report(directory);
-				IReadOnlyList<FileEntry> readOnlyList;
+				IReadOnlyList<FileEntry> entries;
 				try
 				{
-					readOnlyList = await fs.ListAsync(directory, stop.Token);
+					entries = await fs.ListAsync(directory, stop.Token);
 				}
 				catch (Exception e) when (CopyEngine.IsExpected(e, stop.Token))
 				{
 					Fail(directory, e);
 					continue;
 				}
-				foreach (FileEntry item2 in readOnlyList)
+				foreach (FileEntry entry in entries)
 				{
-					if (!item2.IsHidden || options.IncludeHidden)
+					if (!entry.IsHidden || options.IncludeHidden)
 					{
-						if (item2.IsDirectory && options.Recursive && !item2.IsLink)
+						if (entry.IsDirectory && options.Recursive && !entry.IsLink)
 						{
-							pending.Push(item2.Path);
+							pending.Push(entry.Path);
 						}
 						Interlocked.Increment(ref scanned);
-						if (NameMatches(item2.Name))
+						if (NameMatches(entry.Name))
 						{
 							if (options.Text == "")
 							{
-								onHit(new SearchHit(item2, directory, null));
+								onHit(new SearchHit(entry, directory, null));
 							}
-							else if (!item2.IsDirectory)
+							else if (!entry.IsDirectory)
 							{
-								await files.Writer.WriteAsync((item2, directory), stop.Token);
+								await files.Writer.WriteAsync((entry, directory), stop.Token);
 							}
 						}
 					}

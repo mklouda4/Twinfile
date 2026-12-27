@@ -46,7 +46,7 @@ public partial class PanelView : UserControl
 
 	public FileList List { get; } = new FileList();
 
-	public PanelVm Vm => (PanelVm)DataContext;
+	public PanelVm Vm => (PanelVm)DataContext!;
 
 	public event Action<string>? CommandTyped;
 
@@ -66,7 +66,7 @@ public partial class PanelView : UserControl
 		};
 		List.SortRequested += async (SortColumn c) =>
 		{
-			TabVm tab = Vm.Tab;
+			TabVm? tab = Vm.Tab;
 			if (tab != null)
 			{
 				await tab.SortByAsync(c);
@@ -196,17 +196,15 @@ public partial class PanelView : UserControl
 
 	private void AttachTab()
 	{
-		TabVm tab = List.Tab;
-		if (tab != null)
+		if (List.Tab is { } previous)
 		{
-			tab.PropertyChanged -= OnTabChanged;
+			previous.PropertyChanged -= OnTabChanged;
 		}
 		EndQuickSearch();
 		List.Tab = Vm.Tab;
-		TabVm tab2 = Vm.Tab;
-		if (tab2 != null)
+		if (List.Tab is { } current)
 		{
-			tab2.PropertyChanged += OnTabChanged;
+			current.PropertyChanged += OnTabChanged;
 		}
 		SyncFilter();
 		ShowCrumbs();
@@ -219,7 +217,7 @@ public partial class PanelView : UserControl
 		{
 			SyncFilter();
 		}
-		string propertyName = e.PropertyName;
+		string? propertyName = e.PropertyName;
 		if ((propertyName == "Error" || propertyName == "PathText") ? true : false)
 		{
 			Address.Text = Vm.Tab?.PathText;
@@ -273,11 +271,9 @@ public partial class PanelView : UserControl
 
 	private void QuickSearch(string text)
 	{
-		int? num = Find(text, List.CursorRow, 1, includeCurrent: true);
-		if (num.HasValue)
+		if (Find(text, List.CursorRow, 1, includeCurrent: true) is { } row)
 		{
-			int valueOrDefault = num.GetValueOrDefault();
-			List.MoveTo(valueOrDefault);
+			List.MoveTo(row);
 			Show(text);
 		}
 		else
@@ -352,18 +348,15 @@ public partial class PanelView : UserControl
 				EndQuickSearch();
 				return true;
 			}
-			string quick = _quick;
-			QuickSearch(quick.Substring(0, quick.Length - 1));
+			QuickSearch(_quick[..^1]);
 			return true;
 		}
 		case Key.Up:
 		case Key.Down:
 		{
-			int? num = Find(_quick, List.CursorRow, (key == Key.Down) ? 1 : (-1), includeCurrent: false);
-			if (num.HasValue)
+			if (Find(_quick, List.CursorRow, key == Key.Down ? 1 : -1, includeCurrent: false) is { } row)
 			{
-				int valueOrDefault = num.GetValueOrDefault();
-				List.MoveTo(valueOrDefault);
+				List.MoveTo(row);
 			}
 			_quickTimer.Stop();
 			_quickTimer.Start();
@@ -398,7 +391,7 @@ public partial class PanelView : UserControl
 	{
 		if (!_settingFilter)
 		{
-			TabVm tab = Vm.Tab;
+			TabVm? tab = Vm.Tab;
 			if (tab != null)
 			{
 				tab.Filter = FilterBox.Text ?? "";
@@ -431,7 +424,7 @@ public partial class PanelView : UserControl
 			return false;
 		}
 		List.Focus();
-		TabVm tab = Vm.Tab;
+		TabVm? tab = Vm.Tab;
 		if (tab != null)
 		{
 			tab.Filter = "";
@@ -442,7 +435,7 @@ public partial class PanelView : UserControl
 
 	private async void OnAddressKey(object? sender, KeyEventArgs e)
 	{
-		TabVm tab = Vm.Tab;
+		TabVm? tab = Vm.Tab;
 		if (tab == null)
 		{
 			return;
@@ -473,18 +466,8 @@ public partial class PanelView : UserControl
 			await tab.GoAsync(new Twinfile.Core.FileSystems.Location(LocalFileSystem.Instance, Path.GetFullPath(text, (tab.FileSystem is LocalFileSystem) ? tab.Location.Path : "/")));
 			return;
 		}
-		string text2 = tab.FileSystem.DisplayName + ":";
-		string path;
-		if (!text.StartsWith(text2, StringComparison.Ordinal))
-		{
-			path = text;
-		}
-		else
-		{
-			string text3 = text;
-			int length = text2.Length;
-			path = text3.Substring(length, text3.Length - length);
-		}
+		string prefix = tab.FileSystem.DisplayName + ":";
+		string path = text.StartsWith(prefix, StringComparison.Ordinal) ? text[prefix.Length..] : text;
 		await tab.GoAsync(tab.Location with { Path = path });
 	}
 
@@ -503,7 +486,7 @@ public partial class PanelView : UserControl
 
 	private async void OnBack(object? sender, RoutedEventArgs e)
 	{
-		TabVm tab = Vm.Tab;
+		TabVm? tab = Vm.Tab;
 		if (tab != null)
 		{
 			await tab.BackAsync();
@@ -512,7 +495,7 @@ public partial class PanelView : UserControl
 
 	private async void OnForward(object? sender, RoutedEventArgs e)
 	{
-		TabVm tab = Vm.Tab;
+		TabVm? tab = Vm.Tab;
 		if (tab != null)
 		{
 			await tab.ForwardAsync();
@@ -521,7 +504,7 @@ public partial class PanelView : UserControl
 
 	private async void OnUp(object? sender, RoutedEventArgs e)
 	{
-		TabVm tab = Vm.Tab;
+		TabVm? tab = Vm.Tab;
 		if (tab != null)
 		{
 			await tab.UpAsync();

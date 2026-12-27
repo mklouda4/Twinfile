@@ -48,7 +48,7 @@ public partial class CommandLine : UserControl
 	{
 		get
 		{
-			Settings settings = Settings;
+			Settings? settings = Settings;
 			if (settings == null || !Shell.Available.Contains(settings.Shell))
 			{
 				return Shell.Available[0];
@@ -107,14 +107,14 @@ public partial class CommandLine : UserControl
 		{
 			Input.Resources.Remove("TextControlBackground" + text);
 			Input.Resources.Remove("TextControlForeground" + text);
-			if ((object)TerminalScheme.Current != null)
+			if (TerminalScheme.Current is not null)
 			{
 				Palette palette2 = Palette.ForTerminal();
 				Input.Resources["TextControlBackground" + text] = palette2.Back;
 				Input.Resources["TextControlForeground" + text] = palette2.Ink;
 			}
 		}
-		if ((object)TerminalScheme.Current == null)
+		if (TerminalScheme.Current is null)
 		{
 			Input.ClearValue(TextBox.CaretBrushProperty);
 		}
@@ -126,7 +126,7 @@ public partial class CommandLine : UserControl
 
 	public void UpdatePrompt()
 	{
-		string text = Directory();
+		string? text = Directory();
 		Prompt.Text = ((text == null) ? "" : (text + ">"));
 		Input.PlaceholderText = ((text == null) ? L.T("Příkazy jdou spouštět jen ve složce na disku") : "");
 		Input.IsEnabled = text != null;
@@ -140,14 +140,14 @@ public partial class CommandLine : UserControl
 	public void Insert(string name)
 	{
 		string text = Input.Text ?? "";
-		int num = Math.Clamp(Input.CaretIndex, 0, text.Length);
-		string text2 = Shell.Quote(Kind, name) + " ";
-		if (num > 0 && text[num - 1] != ' ')
+		int caret = Math.Clamp(Input.CaretIndex, 0, text.Length);
+		string insert = Shell.Quote(Kind, name) + " ";
+		if (caret > 0 && text[caret - 1] != ' ')
 		{
-			text2 = " " + text2;
+			insert = " " + insert;
 		}
-		Input.Text = text.Insert(num, text2);
-		Input.CaretIndex = num + text2.Length;
+		Input.Text = text.Insert(caret, insert);
+		Input.CaretIndex = caret + insert.Length;
 	}
 
 	public void Stop()
@@ -163,16 +163,16 @@ public partial class CommandLine : UserControl
 
 	private async void OnKey(object? sender, KeyEventArgs e)
 	{
-		bool flag = e.KeyModifiers == KeyModifiers.Shift;
+		bool inWindow = e.KeyModifiers == KeyModifiers.Shift;
 		switch (e.Key)
 		{
 		default:
 			return;
 		case Key.Return:
-			if (flag || e.KeyModifiers == KeyModifiers.None)
+			if (inWindow || e.KeyModifiers == KeyModifiers.None)
 			{
 				e.Handled = true;
-				await ExecuteAsync(Input.Text ?? "", flag);
+				await ExecuteAsync(Input.Text ?? "", inWindow);
 			}
 			return;
 		case Key.Up:
@@ -223,25 +223,23 @@ public partial class CommandLine : UserControl
 		{
 			return;
 		}
-		string text = Directory();
+		string? text = Directory();
 		if (text == null)
 		{
 			return;
 		}
 		try
 		{
-			ShellKind? shellKind = Shell.AsShell(command);
-			if (shellKind.HasValue)
+			if (Shell.AsShell(command) is { } shell)
 			{
-				ShellKind valueOrDefault = shellKind.GetValueOrDefault();
 				Remember(command);
 				if (inWindow)
 				{
-					OpenTerminal(valueOrDefault, text);
+					OpenTerminal(shell, text);
 				}
 				else
 				{
-					TerminalRequested?.Invoke(valueOrDefault);
+					TerminalRequested?.Invoke(shell);
 				}
 				return;
 			}
@@ -251,14 +249,12 @@ public partial class CommandLine : UserControl
 				Process.Start(Shell.BuildWindow(Kind, command, text))?.Dispose();
 				return;
 			}
-			string text2 = Shell.ChangeDirectoryTarget(command, text);
-			if (text2 != null)
+			if (Shell.ChangeDirectoryTarget(command, text) is { } target)
 			{
 				Remember(command);
-				Func<string, Task> func = DirectoryChangeRequested;
-				if (func != null)
+				if (DirectoryChangeRequested is { } change)
 				{
-					await func(text2);
+					await change(target);
 				}
 			}
 			else if (command.Equals("cls", StringComparison.OrdinalIgnoreCase) || command == "clear")

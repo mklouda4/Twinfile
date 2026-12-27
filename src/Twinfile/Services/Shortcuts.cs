@@ -78,19 +78,15 @@ public sealed class Shortcuts(Settings settings)
 
 	public string? Find(ShortcutScope scope, Key key, KeyModifiers mods)
 	{
-		string text = Format(key, mods);
-		return All.FirstOrDefault((CommandInfo c) => c.Scope == scope && Get(c.Id) == text)?.Id;
+		string pressed = Format(key, mods);
+		return All.FirstOrDefault((CommandInfo c) => c.Scope == scope && Get(c.Id) == pressed)?.Id;
 	}
 
 	public string Tip(string id)
 	{
-		string text = L.T(All.First((CommandInfo c) => c.Id == id).Name);
-		string text2 = Get(id);
-		if (text2 == null || text2.Length <= 0)
-		{
-			return text;
-		}
-		return text + " (" + Display(text2) + ")";
+		string name = L.T(All.First((CommandInfo c) => c.Id == id).Name);
+		string keys = Get(id);
+		return keys == "" ? name : name + " (" + Display(keys) + ")";
 	}
 
 	public static string Format(Key key, KeyModifiers mods)
@@ -107,75 +103,30 @@ public sealed class Shortcuts(Settings settings)
 
 	public static string Display(string keys)
 	{
-		int num = keys.LastIndexOf('+') + 1;
-		int num2 = num;
-		string text = keys.Substring(num2, keys.Length - num2);
-		string text2;
-		switch (text)
+		(string modifiers, string key) = Split(keys);
+		return modifiers + key switch
 		{
-		default:
-		{
-			int length = text.Length;
-			if (length < 6)
-			{
-				if (length == 2 && text[0] == 'D')
-				{
-					char c = text[1];
-					if (char.IsDigit(c))
-					{
-						text2 = c.ToString();
-						break;
-					}
-				}
-			}
-			else if (text[0] == 'N')
-			{
-				char c = text[1];
-				if (c == 'u' && text[2] == 'm' && text[3] == 'P' && text[4] == 'a' && text[5] == 'd')
-				{
-					string text3 = text.Substring(6, length - 6);
-					text2 = "Num " + text3;
-					break;
-				}
-			}
-			goto case null;
-		}
-		case "OemComma":
-			text2 = ",";
-			break;
-		case "OemPeriod":
-			text2 = ".";
-			break;
-		case "OemMinus":
-			text2 = "-";
-			break;
-		case "OemPlus":
-			text2 = "+";
-			break;
-		case "Left":
-			text2 = "←";
-			break;
-		case "Right":
-			text2 = "→";
-			break;
-		case "Up":
-			text2 = "↑";
-			break;
-		case "Down":
-			text2 = "↓";
-			break;
-		case "Back":
-			text2 = "Backspace";
-			break;
-		case "Space":
-			text2 = L.T("Mezerník");
-			break;
-		case null:
-			text2 = text;
-			break;
-		}
-		string text4 = text2;
-		return keys.Substring(0, num) + text4;
+			"OemComma" => ",",
+			"OemPeriod" => ".",
+			"OemMinus" => "-",
+			"OemPlus" => "+",
+			"Left" => "←",
+			"Right" => "→",
+			"Up" => "↑",
+			"Down" => "↓",
+			"Back" => "Backspace",
+			"Space" => L.T("Mezerník"),
+			['D', var digit] when char.IsDigit(digit) => digit.ToString(),
+			['N', 'u', 'm', 'P', 'a', 'd', .. var rest] => "Num " + rest,
+			_ => key
+		};
+	}
+
+	/// <summary>Rozdělí zápis zkratky na část s Ctrl, Alt a podobně (i s posledním plusem) a na klávesu.</summary>
+	private static (string Modifiers, string Key) Split(string keys)
+	{
+		int start = keys.LastIndexOf('+') + 1;
+		return (keys[..start], keys[start..]);
 	}
 
 	public static string? Problem(ShortcutScope scope, string keys)
@@ -184,13 +135,9 @@ public sealed class Shortcuts(Settings settings)
 		{
 			return L.F($"{Display(keys)} má v seznamu pevný význam.");
 		}
-		bool flag = !keys.Contains("Ctrl+") && !keys.Contains("Alt+") && !keys.Contains("Meta+");
-		int num = keys.LastIndexOf('+') + 1;
-		string text = keys.Substring(num, keys.Length - num);
-		num = text.Length;
-		bool flag2 = (uint)(num - 2) <= 1u;
-		bool flag3 = flag2 && text[0] == 'F' && char.IsDigit(text[1]);
-		if (((scope == ShortcutScope.Main) & flag) && !flag3)
+		bool bare = !keys.Contains("Ctrl+") && !keys.Contains("Alt+") && !keys.Contains("Meta+");
+		bool isFunctionKey = Split(keys).Key is ['F', >= '0' and <= '9'] or ['F', >= '0' and <= '9', _];
+		if (scope == ShortcutScope.Main && bare && !isFunctionKey)
 		{
 			return L.T("V hlavním okně přidej Ctrl nebo Alt, samotná klávesa hledá v seznamu.");
 		}

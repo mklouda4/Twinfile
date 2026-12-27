@@ -15,6 +15,8 @@ public sealed class LargeFile : IDisposable
 
 	private const int LineSearchLimit = 1048576;
 
+	private const int BlockSize = 65536;
+
 	private readonly SafeFileHandle _handle;
 
 	private readonly Encoding _encoding1250;
@@ -31,12 +33,7 @@ public sealed class LargeFile : IDisposable
 	{
 		get
 		{
-			TextKind kind = Kind;
-			if ((uint)(kind - 2) > 1u)
-			{
-				return 1;
-			}
-			return 2;
+			return Kind is TextKind.Utf16Le or TextKind.Utf16Be ? 2 : 1;
 		}
 	}
 
@@ -60,46 +57,45 @@ public sealed class LargeFile : IDisposable
 	public byte[] Read(long offset, int count)
 	{
 		count = (int)Math.Clamp(Length - offset, 0L, count);
-		byte[] array = new byte[count];
-		int num;
-		for (int i = 0; i < count; i += num)
+		byte[] data = new byte[count];
+		int read;
+		for (int done = 0; done < count; done += read)
 		{
-			num = RandomAccess.Read(_handle, array.AsSpan(i), offset + i);
-			if (num == 0)
+			read = RandomAccess.Read(_handle, data.AsSpan(done), offset + done);
+			if (read == 0)
 			{
-				return array[..i];
+				return data[..done];
 			}
 		}
-		return array;
+		return data;
 	}
 
 	private void Detect()
 	{
-		byte[] array = Read(0L, 65536);
-		if (array != null && array.Length >= 2 && array[0] == byte.MaxValue && array[1] == 254)
+		byte[] data = Read(0L, BlockSize);
+		if (data is [0xFF, 0xFE, ..])
 		{
 			Kind = TextKind.Utf16Le;
 			return;
 		}
-		if (array != null && array.Length >= 2 && array[0] == 254 && array[1] == byte.MaxValue)
+		if (data is [0xFE, 0xFF, ..])
 		{
 			Kind = TextKind.Utf16Be;
 			return;
 		}
-		LooksBinary = ((ReadOnlySpan<byte>)array.AsSpan()).Contains((byte)0);
-		Span<byte> span = array.AsSpan();
-		while (!span.IsEmpty)
+		LooksBinary = data.AsSpan().Contains((byte)0);
+		Span<byte> rest = data.AsSpan();
+		while (!rest.IsEmpty)
 		{
-			if (Rune.DecodeFromUtf8(span, out var _, out var bytesConsumed) != OperationStatus.Done)
+			if (Rune.DecodeFromUtf8(rest, out var _, out var bytesConsumed) != OperationStatus.Done)
 			{
-				if (span.Length > 3 || array.Length < 65536)
+				if (rest.Length > 3 || data.Length < BlockSize)
 				{
 					Kind = TextKind.Windows1250;
 				}
 				break;
 			}
-			int num = bytesConsumed;
-			span = span.Slice(num, span.Length - num);
+			rest = rest[bytesConsumed..];
 		}
 	}
 
@@ -115,44 +111,44 @@ public sealed class LargeFile : IDisposable
 
 	public IReadOnlyList<ViewLine> ReadLines(long offset, int count)
 	{
-		List<ViewLine> list = new List<ViewLine>(count);
+		List<ViewLine> lines = new List<ViewLine>(count);
 		long length = Length;
-		byte[] array = Array.Empty<byte>();
-		long num = offset;
-		while (list.Count < count && offset < length)
+		byte[] block = Array.Empty<byte>();
+		long blockStart = offset;
+		while (lines.Count < count && offset < length)
 		{
-			int num2 = (int)(offset - num);
-			if ((array.Length - num2 < 4096 && num + array.Length < length) || array.Length == 0)
+			int position = (int)(offset - blockStart);
+			if ((block.Length - position < MaxLineBytes && blockStart + block.Length < length) || block.Length == 0)
 			{
-				num = offset;
-				num2 = 0;
-				array = Read(offset, 65536);
-				if (array.Length == 0)
+				blockStart = offset;
+				position = 0;
+				block = Read(offset, BlockSize);
+				if (block.Length == 0)
 				{
 					break;
 				}
 			}
-			int num3 = LineLength(array.AsSpan(num2));
-			list.Add(new ViewLine(offset, num3, Decode(array.AsSpan(num2, num3))));
-			offset += num3;
+			int lineLength = LineLength(block.AsSpan(position));
+			lines.Add(new ViewLine(offset, lineLength, Decode(block.AsSpan(position, lineLength))));
+			offset += lineLength;
 		}
-		return list;
+		return lines;
 	}
 
 	private int LineLength(ReadOnlySpan<byte> data)
 	{
-		int num = Math.Min(data.Length, 4096);
+		int limit = Math.Min(data.Length, MaxLineBytes);
 		if (Unit == 1)
 		{
-			int num2 = data.Slice(0, num).IndexOf((byte)10);
-			if (num2 >= 0)
+			int newLine = data[..limit].IndexOf((byte)10);
+			if (newLine >= 0)
 			{
-				return num2 + 1;
+				return newLine + 1;
 			}
 		}
 		else
 		{
-			for (int i = 0; i + 1 < num; i += 2)
+			for (int i = 0; i + 1 < limit; i += 2)
 			{
 				if (IsNewLine(data, i))
 				{
@@ -160,67 +156,61 @@ public sealed class LargeFile : IDisposable
 				}
 			}
 		}
-		if (num == data.Length)
+		if (limit == data.Length)
 		{
-			return num;
+			return limit;
 		}
 		if (Kind == TextKind.Utf8)
 		{
-			for (int num3 = num; num3 > num - 4; num3--)
+			for (int end = limit; end > limit - 4; end--)
 			{
-				if ((data[num3] & 0xC0) != 128)
+				if ((data[end] & 0xC0) != 128)
 				{
-					return num3;
+					return end;
 				}
 			}
 		}
-		return num;
+		return limit;
 	}
 
 	private string Decode(ReadOnlySpan<byte> line)
 	{
 		string text = Encoding.GetString(line).TrimEnd(new char[2] { '\n', '\r' });
-		if (text.Length <= 0 || text[0] != '\ufeff')
-		{
-			return text;
-		}
-		string text2 = text;
-		return text2.Substring(1, text2.Length - 1);
+		return text.StartsWith('\ufeff') ? text[1..] : text;
 	}
 
 	public long AlignToLine(long offset)
 	{
 		offset = Math.Clamp(offset, 0L, Length);
 		offset -= offset % Unit;
-		long num = Math.Max(0L, offset - 1048576);
-		num -= num % Unit;
-		long num2 = num;
-		int[] array = new int[2] { 8192, 1048576 };
-		foreach (int num3 in array)
+		long limit = Math.Max(0L, offset - LineSearchLimit);
+		limit -= limit % Unit;
+		long line = limit;
+		foreach (int distance in new[] { 8192, LineSearchLimit })
 		{
-			long num4 = Math.Max(num, offset - num3);
-			byte[] array2 = Read(num4, (int)(offset - num4));
-			int num5 = LastNewLine(array2);
-			if (num5 >= 0)
+			long from = Math.Max(limit, offset - distance);
+			byte[] data = Read(from, (int)(offset - from));
+			int newLine = LastNewLine(data);
+			if (newLine >= 0)
 			{
-				num2 = num4 + num5 + Unit;
+				line = from + newLine + Unit;
 				break;
 			}
-			if (num4 == num)
+			if (from == limit)
 			{
 				break;
 			}
 		}
-		int num6;
-		for (; offset - num2 >= 4096; num2 += num6)
+		int length;
+		for (; offset - line >= MaxLineBytes; line += length)
 		{
-			num6 = LineLength(Read(num2, 4100));
-			if (num6 == 0 || num2 + num6 > offset)
+			length = LineLength(Read(line, MaxLineBytes + 4));
+			if (length == 0 || line + length > offset)
 			{
 				break;
 			}
 		}
-		return num2;
+		return line;
 	}
 
 	private int LastNewLine(ReadOnlySpan<byte> data)
@@ -229,11 +219,11 @@ public sealed class LargeFile : IDisposable
 		{
 			return data.LastIndexOf((byte)10);
 		}
-		for (int num = data.Length - 2; num >= 0; num -= 2)
+		for (int i = data.Length - 2; i >= 0; i -= 2)
 		{
-			if (IsNewLine(data, num))
+			if (IsNewLine(data, i))
 			{
-				return num;
+				return i;
 			}
 		}
 		return -1;
@@ -251,11 +241,11 @@ public sealed class LargeFile : IDisposable
 
 	public long MoveDown(long offset, int lines)
 	{
-		foreach (ViewLine item in ReadLines(offset, lines))
+		foreach (ViewLine line in ReadLines(offset, lines))
 		{
-			if (item.End < Length)
+			if (line.End < Length)
 			{
-				offset = item.End;
+				offset = line.End;
 			}
 		}
 		return offset;
@@ -272,108 +262,102 @@ public sealed class LargeFile : IDisposable
 		{
 			return null;
 		}
-		byte[] bytes = Encoding.GetBytes(text);
-		int num = bytes.Length * 3 + 8;
-		num += num % 2;
+		byte[] pattern = Encoding.GetBytes(text);
+		int overlap = pattern.Length * 3 + 8;
+		overlap += overlap % 2;
 		long length = Length;
-		int minimumLength = (int)Math.Clamp(length - from, 1L, Math.Max(1048576, num * 2));
-		byte[] array = ArrayPool<byte>.Shared.Rent(minimumLength);
+		int minimumLength = (int)Math.Clamp(length - from, 1L, Math.Max(LineSearchLimit, overlap * 2));
+		byte[] buffer = ArrayPool<byte>.Shared.Rent(minimumLength);
 		try
 		{
-			long num2 = from;
-			while (num2 < length)
+			long position = from;
+			while (position < length)
 			{
 				ct.ThrowIfCancellationRequested();
-				int num3 = RandomAccess.Read(_handle, array, num2);
-				if (num3 == 0)
+				int read = RandomAccess.Read(_handle, buffer, position);
+				if (read == 0)
 				{
 					break;
 				}
-				Span<byte> span = array.AsSpan(0, num3);
-				int num4 = (matchCase ? FindBytes(span, bytes) : FindIgnoringCase(span, text));
-				if (num4 >= 0)
+				Span<byte> block = buffer.AsSpan(0, read);
+				int found = (matchCase ? FindBytes(block, pattern) : FindIgnoringCase(block, text));
+				if (found >= 0)
 				{
-					return num2 + num4;
+					return position + found;
 				}
-				if (num2 + num3 >= length)
+				if (position + read >= length)
 				{
 					break;
 				}
-				int num5 = Math.Max(num3 - num, Unit);
-				num5 -= num5 % Unit;
-				num2 += num5;
-				progress?.Report((double)num2 / (double)length);
+				int step = Math.Max(read - overlap, Unit);
+				step -= step % Unit;
+				position += step;
+				progress?.Report((double)position / (double)length);
 			}
 			return null;
 		}
 		finally
 		{
-			ArrayPool<byte>.Shared.Return(array);
+			ArrayPool<byte>.Shared.Return(buffer);
 		}
 	}
 
 	private int FindBytes(ReadOnlySpan<byte> data, ReadOnlySpan<byte> pattern)
 	{
-		int num = 0;
-		int num3;
+		int start = 0;
 		while (true)
 		{
-			int num2 = num;
-			num3 = data.Slice(num2, data.Length - num2).IndexOf(pattern);
-			if (num3 < 0)
+			int found = data[start..].IndexOf(pattern);
+			if (found < 0)
 			{
 				return -1;
 			}
-			if ((num + num3) % Unit == 0)
+			if ((start + found) % Unit == 0)
 			{
-				break;
+				return start + found;
 			}
-			num += num3 + 1;
+			start += found + 1;
 		}
-		return num + num3;
 	}
 
 	private int FindIgnoringCase(ReadOnlySpan<byte> data, string text)
 	{
-		int num = Encoding.GetString(data).IndexOf(text, StringComparison.OrdinalIgnoreCase);
-		if (num < 0)
+		int found = Encoding.GetString(data).IndexOf(text, StringComparison.OrdinalIgnoreCase);
+		if (found < 0)
 		{
 			return -1;
 		}
 		if (Kind != TextKind.Utf8)
 		{
-			return num * Unit;
+			return found * Unit;
 		}
-		int num2 = 0;
-		Rune result;
-		for (int i = 0; i < num; i += result.Utf16SequenceLength)
+		int bytes = 0;
+		Rune rune;
+		for (int i = 0; i < found; i += rune.Utf16SequenceLength)
 		{
-			int num3 = num2;
-			Rune.DecodeFromUtf8(data.Slice(num3, data.Length - num3), out result, out var bytesConsumed);
-			num2 += bytesConsumed;
+			Rune.DecodeFromUtf8(data[bytes..], out rune, out var bytesConsumed);
+			bytes += bytesConsumed;
 		}
-		return num2;
+		return bytes;
 	}
 
 	public static string HexRow(long offset, ReadOnlySpan<byte> data)
 	{
-		StringBuilder stringBuilder = new StringBuilder(80).Append(offset.ToString("X10")).Append("  ");
+		StringBuilder row = new StringBuilder(80).Append(offset.ToString("X10")).Append("  ");
 		for (int i = 0; i < 16; i++)
 		{
-			stringBuilder.Append((i < data.Length) ? data[i].ToString("X2") : "  ").Append(' ');
+			row.Append((i < data.Length) ? data[i].ToString("X2") : "  ").Append(' ');
 			if (i == 7)
 			{
-				stringBuilder.Append(' ');
+				row.Append(' ');
 			}
 		}
-		stringBuilder.Append(' ');
-		ReadOnlySpan<byte> readOnlySpan = data;
-		for (int j = 0; j < readOnlySpan.Length; j++)
+		row.Append(' ');
+		foreach (byte b in data)
 		{
-			byte b = readOnlySpan[j];
-			stringBuilder.Append((char)((b >= 32 && b < 127) ? b : 46));
+			row.Append(b is >= 32 and < 127 ? (char)b : '.');
 		}
-		return stringBuilder.ToString();
+		return row.ToString();
 	}
 
 	public void Dispose()

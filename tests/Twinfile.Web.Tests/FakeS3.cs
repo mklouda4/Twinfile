@@ -6,13 +6,19 @@ using System.Xml.Linq;
 
 namespace Twinfile.Web.Tests;
 
-/// <summary>Nejmenší server S3 v paměti: výpis, čtení, zápis a mazání. Podpis nekontroluje.</summary>
+/// <summary>Nejmenší server S3 v paměti: výpis po stránkách, čtení, zápis, kopírování a mazání. Podpis nekontroluje.</summary>
 internal sealed class FakeS3 : IDisposable
 {
     private readonly HttpListener _listener = new();
 
     /// <summary>Klíčem je „bucket/cesta“.</summary>
     public ConcurrentDictionary<string, byte[]> Files { get; } = new();
+
+    /// <summary>Skutečný server vrací 1000 položek, tady stačí málo, aby každý výpis složky šel po stránkách.</summary>
+    public int PageSize { get; init; } = 2;
+
+    /// <summary>Server, který další stránku neohlásí značkou.</summary>
+    public bool ForgetsToken { get; init; }
 
     public string Address { get; }
 
@@ -46,6 +52,12 @@ internal sealed class FakeS3 : IDisposable
         using HttpListenerResponse response = context.Response;
         if (context.Request.HttpMethod == "PUT")
         {
+            if (context.Request.Headers["x-amz-copy-source"] is { } source)
+            {
+                Files[path] = Files[Uri.UnescapeDataString(source).Trim('/')];
+                await XmlAsync(response, new XElement("CopyObjectResult"));
+                return;
+            }
             MemoryStream content = new();
             await context.Request.InputStream.CopyToAsync(content);
             Files[path] = content.ToArray();
@@ -66,9 +78,18 @@ internal sealed class FakeS3 : IDisposable
             string start = path + "/" + context.Request.QueryString["prefix"];
             string[] found = [.. Files.Keys.Where(k => k.StartsWith(start, StringComparison.Ordinal)).Order(StringComparer.Ordinal)];
             bool folders = context.Request.QueryString["delimiter"] == "/";
-            await XmlAsync(response, new XElement("ListBucketResult", new XElement("IsTruncated", "false"),
-                found.Where(k => !folders || !k[start.Length..].Contains('/')).Select(k => new XElement("Contents", new XElement("Key", k[(path.Length + 1)..]), new XElement("Size", Files[k].Length), new XElement("LastModified", "2024-05-06T07:08:09Z"))),
-                found.Where(k => folders && k[start.Length..].Contains('/')).Select(k => k[(path.Length + 1)..(k.IndexOf('/', start.Length) + 1)]).Distinct().Select(p => new XElement("CommonPrefixes", new XElement("Prefix", p)))));
+            XElement[] all =
+            [
+                .. found.Where(k => !folders || !k[start.Length..].Contains('/')).Select(k => new XElement("Contents", new XElement("Key", k[(path.Length + 1)..]), new XElement("Size", Files[k].Length), new XElement("LastModified", "2024-05-06T07:08:09Z"))),
+                .. found.Where(k => folders && k[start.Length..].Contains('/')).Select(k => k[(path.Length + 1)..(k.IndexOf('/', start.Length) + 1)]).Distinct().Select(p => new XElement("CommonPrefixes", new XElement("Prefix", p)))
+            ];
+            int from = int.Parse(context.Request.QueryString["continuation-token"] ?? "0");
+            int to = from + PageSize;
+            bool more = to < all.Length;
+            // Značku další stránky zná jen druhá verze výpisu.
+            bool token = more && !ForgetsToken && context.Request.QueryString["list-type"] == "2";
+            await XmlAsync(response, new XElement("ListBucketResult", new XElement("IsTruncated", more ? "true" : "false"),
+                token ? new XElement("NextContinuationToken", to) : null, all.Skip(from).Take(PageSize)));
         }
         else if (Files.TryGetValue(path, out byte[]? content))
         {

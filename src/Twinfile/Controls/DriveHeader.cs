@@ -45,7 +45,7 @@ public sealed class DriveHeader : StackPanel
 		Spacing = 3.0;
 		_bar = new Border
 		{
-			Width = 150.0,
+			Width = BarWidth,
 			Height = 4.0,
 			CornerRadius = new CornerRadius(2.0),
 			HorizontalAlignment = HorizontalAlignment.Left,
@@ -75,17 +75,17 @@ public sealed class DriveHeader : StackPanel
 		{
 			return;
 		}
-		(long, long, string)? tuple;
+		(long Total, long Free, string Label)? drive;
 		try
 		{
-			tuple = await Task.Factory.StartNew(() =>
+			drive = await Task.Factory.StartNew(() =>
 			{
 				try
 				{
 					DriveInfo driveInfo = new DriveInfo(_path);
-					return (driveInfo.IsReady && driveInfo.TotalSize > 0) ? new (long, long, string)?((driveInfo.TotalSize, driveInfo.AvailableFreeSpace, driveInfo.VolumeLabel)) : (((long, long, string)?)null);
+					return driveInfo.IsReady && driveInfo.TotalSize > 0 ? (driveInfo.TotalSize, driveInfo.AvailableFreeSpace, driveInfo.VolumeLabel) : ((long, long, string)?)null;
 				}
-				catch (Exception ex) when ((ex is IOException || ex is UnauthorizedAccessException) ? true : false)
+				catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
 				{
 					return ((long, long, string)?)null;
 				}
@@ -95,18 +95,14 @@ public sealed class DriveHeader : StackPanel
 		{
 			Waiting.TryRemove(_path, out var _);
 		}
-		_bar.IsVisible = tuple.HasValue;
-		if (tuple.HasValue)
+		_bar.IsVisible = drive != null;
+		if (drive is var (total, free, label))
 		{
-			(long, long, string) valueOrDefault = tuple.GetValueOrDefault();
-			long item = valueOrDefault.Item1;
-			long item2 = valueOrDefault.Item2;
-			string item3 = valueOrDefault.Item3;
-			double num = Math.Clamp(1.0 - (double)item2 / (double)item, 0.0, 1.0);
-			int num2 = ((item2 > 0) ? Math.Min(99, (int)Math.Round(num * 100.0)) : 100);
-			_details.Text = L.F($"{num2} % · volné {Format.Size(item2)}");
-			_fill.Width = Math.Max(2.0, 150.0 * num);
-			if (num >= 0.9)
+			double used = Math.Clamp(1.0 - (double)free / total, 0.0, 1.0);
+			int percent = free > 0 ? Math.Min(99, (int)Math.Round(used * 100.0)) : 100;
+			_details.Text = L.F($"{percent} % · volné {Format.Size(free)}");
+			_fill.Width = Math.Max(2.0, BarWidth * used);
+			if (used >= 0.9)
 			{
 				_fill.Background = Brush.Parse("#E5484D");
 			}
@@ -114,7 +110,7 @@ public sealed class DriveHeader : StackPanel
 			{
 				_fill[!Border.BackgroundProperty] = this.GetResourceObservable("Accent").ToBinding();
 			}
-			ToolTip.SetTip(this, L.F(FormattableStringFactory.Create("{0}\nObsazeno {1} z {2}\nVolné {3}", (item3 == "") ? _path : (item3 + " (" + _path + ")"), Format.Size(item - item2), Format.Size(item), Format.Size(item2))));
+			ToolTip.SetTip(this, L.F($"{(label == "" ? _path : label + " (" + _path + ")")}\nObsazeno {Format.Size(total - free)} z {Format.Size(total)}\nVolné {Format.Size(free)}"));
 		}
 		else
 		{

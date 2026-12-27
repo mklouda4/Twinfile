@@ -15,51 +15,51 @@ public static class TextDiff
 
 	public static IReadOnlyList<DiffRow> Compare(string[] a, string[] b, bool ignoreWhitespace = false)
 	{
-		Func<string, string, bool> func = (ignoreWhitespace ? ((Func<string, string, bool>)((string x, string y) => string.Concat(x.Where((char c) => !char.IsWhiteSpace(c))) == string.Concat(y.Where((char c) => !char.IsWhiteSpace(c))))) : new Func<string, string, bool>(string.Equals));
-		int num;
-		for (num = 0; num < a.Length && num < b.Length && func(a[num], b[num]); num++)
+		Func<string, string, bool> equal = ignoreWhitespace ? (x, y) => WithoutWhitespace(x) == WithoutWhitespace(y) : string.Equals;
+		int start;
+		for (start = 0; start < a.Length && start < b.Length && equal(a[start], b[start]); start++)
 		{
 		}
-		int num2 = a.Length;
-		int num3 = b.Length;
-		while (num2 > num && num3 > num && func(a[num2 - 1], b[num3 - 1]))
+		int endA = a.Length;
+		int endB = b.Length;
+		while (endA > start && endB > start && equal(a[endA - 1], b[endB - 1]))
 		{
-			num2--;
-			num3--;
+			endA--;
+			endB--;
 		}
 		List<DiffRow> rows = new List<DiffRow>();
-		for (int num4 = 0; num4 < num; num4++)
+		for (int k = 0; k < start; k++)
 		{
-			Same(num4, num4);
+			Same(k, k);
 		}
-		int num5 = num;
-		int num6 = num;
-		foreach (var (num7, num8) in Matches(a, b, num, num2, num3, func).Append((num2, num3)))
+		int i1 = start;
+		int j1 = start;
+		foreach (var (matchA, matchB) in Matches(a, b, start, endA, endB, equal).Append((endA, endB)))
 		{
-			while (num5 < num7 || num6 < num8)
+			while (i1 < matchA || j1 < matchB)
 			{
-				bool flag = num5 < num7;
-				bool flag2 = num6 < num8;
-				rows.Add(new DiffRow((flag & flag2) ? DiffKind.Changed : (flag ? DiffKind.LeftOnly : DiffKind.RightOnly), flag ? new int?(num5 + 1) : ((int?)null), flag ? a[num5] : null, flag2 ? new int?(num6 + 1) : ((int?)null), flag2 ? b[num6] : null));
-				if (flag)
+				bool hasA = i1 < matchA;
+				bool hasB = j1 < matchB;
+				rows.Add(new DiffRow((hasA & hasB) ? DiffKind.Changed : (hasA ? DiffKind.LeftOnly : DiffKind.RightOnly), hasA ? i1 + 1 : null, hasA ? a[i1] : null, hasB ? j1 + 1 : null, hasB ? b[j1] : null));
+				if (hasA)
 				{
-					num5++;
+					i1++;
 				}
-				if (flag2)
+				if (hasB)
 				{
-					num6++;
+					j1++;
 				}
 			}
-			if (num7 < num2 && num8 < num3)
+			if (matchA < endA && matchB < endB)
 			{
-				Same(num7, num8);
-				num5++;
-				num6++;
+				Same(matchA, matchB);
+				i1++;
+				j1++;
 			}
 		}
-		for (int num9 = 0; num9 < a.Length - num2; num9++)
+		for (int tail = 0; tail < a.Length - endA; tail++)
 		{
-			Same(num2 + num9, num3 + num9);
+			Same(endA + tail, endB + tail);
 		}
 		return rows;
 		void Same(int i, int j)
@@ -68,34 +68,40 @@ public static class TextDiff
 		}
 	}
 
+	private static string WithoutWhitespace(string text)
+	{
+		return string.Concat(text.Where(c => !char.IsWhiteSpace(c)));
+	}
+
+	/// <summary>Myersův algoritmus: nejkratší posloupnost úprav. Nad MaxEdits to vzdá a vrátí prázdno.</summary>
 	private static List<(int, int)> Matches(string[] a, string[] b, int start, int endA, int endB, Func<string, string, bool> equal)
 	{
-		int num = endA - start;
-		int num2 = endB - start;
-		if (num == 0 || num2 == 0)
+		int lengthA = endA - start;
+		int lengthB = endB - start;
+		if (lengthA == 0 || lengthB == 0)
 		{
 			return new List<(int, int)>();
 		}
-		int num3 = Math.Min(num + num2, 4000);
-		int[] array = new int[2 * num3 + 3];
-		int num4 = num3 + 1;
-		List<int[]> list = new List<int[]>();
-		for (int i = 0; i <= num3; i++)
+		int limit = Math.Min(lengthA + lengthB, MaxEdits);
+		int[] furthest = new int[2 * limit + 3];
+		int middle = limit + 1;
+		List<int[]> trace = new List<int[]>();
+		for (int edits = 0; edits <= limit; edits++)
 		{
-			list.Add(array[(num4 - i - 1)..(num4 + i + 2)]);
-			for (int j = -i; j <= i; j += 2)
+			trace.Add(furthest[(middle - edits - 1)..(middle + edits + 2)]);
+			for (int diagonal = -edits; diagonal <= edits; diagonal += 2)
 			{
-				int num5 = ((j == -i || (j != i && array[num4 + j - 1] < array[num4 + j + 1])) ? array[num4 + j + 1] : (array[num4 + j - 1] + 1));
-				int num6 = num5 - j;
-				while (num5 < num && num6 < num2 && equal(a[start + num5], b[start + num6]))
+				int x = ((diagonal == -edits || (diagonal != edits && furthest[middle + diagonal - 1] < furthest[middle + diagonal + 1])) ? furthest[middle + diagonal + 1] : (furthest[middle + diagonal - 1] + 1));
+				int y = x - diagonal;
+				while (x < lengthA && y < lengthB && equal(a[start + x], b[start + y]))
 				{
-					num5++;
-					num6++;
+					x++;
+					y++;
 				}
-				array[num4 + j] = num5;
-				if (num5 >= num && num6 >= num2)
+				furthest[middle + diagonal] = x;
+				if (x >= lengthA && y >= lengthB)
 				{
-					return Backtrack(list, num, num2, start);
+					return Backtrack(trace, lengthA, lengthB, start);
 				}
 			}
 		}
@@ -104,25 +110,25 @@ public static class TextDiff
 
 	private static List<(int, int)> Backtrack(List<int[]> trace, int x, int y, int start)
 	{
-		List<(int, int)> list = new List<(int, int)>();
-		for (int num = trace.Count - 1; num >= 0; num--)
+		List<(int, int)> matches = new List<(int, int)>();
+		for (int edits = trace.Count - 1; edits >= 0; edits--)
 		{
-			int[] array = trace[num];
-			int num2 = num + 1;
-			int num3 = x - y;
-			int num4 = ((num3 == -num || (num3 != num && array[num2 + num3 - 1] < array[num2 + num3 + 1])) ? (num3 + 1) : (num3 - 1));
-			int num5 = ((num != 0) ? array[num2 + num4] : 0);
-			int num6 = ((num != 0) ? (num5 - num4) : 0);
-			while (x > num5 && y > num6)
+			int[] furthest = trace[edits];
+			int middle = edits + 1;
+			int diagonal = x - y;
+			int previous = ((diagonal == -edits || (diagonal != edits && furthest[middle + diagonal - 1] < furthest[middle + diagonal + 1])) ? (diagonal + 1) : (diagonal - 1));
+			int previousX = ((edits != 0) ? furthest[middle + previous] : 0);
+			int previousY = ((edits != 0) ? (previousX - previous) : 0);
+			while (x > previousX && y > previousY)
 			{
 				x--;
 				y--;
-				list.Add((start + x, start + y));
+				matches.Add((start + x, start + y));
 			}
-			x = num5;
-			y = num6;
+			x = previousX;
+			y = previousY;
 		}
-		list.Reverse();
-		return list;
+		matches.Reverse();
+		return matches;
 	}
 }

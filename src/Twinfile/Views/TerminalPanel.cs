@@ -64,7 +64,7 @@ public partial class TerminalPanel : UserControl
 		};
 		GoButton.Click += async (object? _, RoutedEventArgs _) =>
 		{
-			string text = (_current == null) ? null : Directory(_current.Server);
+			string? text = (_current == null) ? null : Directory(_current.Server);
 			if (text != null)
 			{
 				try
@@ -84,11 +84,9 @@ public partial class TerminalPanel : UserControl
 		};
 		Handle.PointerMoved += (object? _, PointerEventArgs e) =>
 		{
-			double? dragFrom = _dragFrom;
-			if (dragFrom.HasValue)
+			if (_dragFrom is { } from)
 			{
-				double valueOrDefault = dragFrom.GetValueOrDefault();
-				Height = Math.Clamp(valueOrDefault - e.GetPosition(null).Y, 120.0, Math.Max(160.0, (TopLevel.GetTopLevel(this)?.Bounds.Height ?? 800.0) - 260.0));
+				Height = Math.Clamp(from - e.GetPosition(null).Y, 120.0, Math.Max(160.0, (TopLevel.GetTopLevel(this)?.Bounds.Height ?? 800.0) - 260.0));
 			}
 		};
 		Handle.PointerReleased += (object? _, PointerReleasedEventArgs _) =>
@@ -109,26 +107,14 @@ public partial class TerminalPanel : UserControl
 
 	public void Open(ShellKind kind, string directory)
 	{
-		(string Program, string[] Arguments, string Directory) tuple = Shell.Interactive(kind, directory);
-		string item = tuple.Program;
-		string[] item2 = tuple.Arguments;
-		string item3 = tuple.Directory;
-		TerminalControl terminalControl = new TerminalControl
+		(string program, string[] arguments, string start) = Shell.Interactive(kind, directory);
+		TerminalControl control = new TerminalControl
 		{
-			Process = item
+			Process = program,
+			ProcessArgs = [.. arguments],
+			StartingDirectory = start
 		};
-		string[] array = item2;
-		int num = array.Length;
-		List<string> list = new List<string>(num);
-		CollectionsMarshal.SetCount(list, num);
-		Span<string> span = CollectionsMarshal.AsSpan(list);
-		int num2 = 0;
-		ReadOnlySpan<string> readOnlySpan = new ReadOnlySpan<string>(array);
-		readOnlySpan.CopyTo(span.Slice(num2, readOnlySpan.Length));
-		num2 += readOnlySpan.Length;
-		terminalControl.ProcessArgs = list;
-		terminalControl.StartingDirectory = item3;
-		Add(kind, Shell.Name(kind), terminalControl, LocalFileSystem.Instance, null);
+		Add(kind, Shell.Name(kind), control, LocalFileSystem.Instance, null);
 	}
 
 	/// <summary>Otevře terminál nad shellem běžícím na serveru.</summary>
@@ -226,13 +212,13 @@ public partial class TerminalPanel : UserControl
 	{
 		if (server != null && _current?.Server != server)
 		{
-			_current = _sessions.LastOrDefault((Session s) => s.Server == server && !s.Ssh.Failed) ?? _current;
+			_current = _sessions.LastOrDefault((Session s) => s.Server == server && s.Ssh is { Failed: false }) ?? _current;
 			if (_current?.Server != server)
 			{
 				return false;
 			}
 		}
-		if ((object)_current == null)
+		if (_current is null)
 		{
 			return false;
 		}
@@ -270,8 +256,8 @@ public partial class TerminalPanel : UserControl
 
 	public async Task GoAsync(string directory)
 	{
-		Session s = _current;
-		if ((object)s != null)
+		Session? s = _current;
+		if (s is not null)
 		{
 			if (s.Ssh != null && !Shell.IsSafeOnServer(directory))
 			{
@@ -340,12 +326,12 @@ public partial class TerminalPanel : UserControl
 		{
 			return;
 		}
-		bool flag = session == _current;
+		bool wasCurrent = session == _current;
 		Remove(session);
-		if (flag)
+		if (wasCurrent)
 		{
 			_current = _sessions.LastOrDefault();
-			if ((object)_current == null)
+			if (_current is null)
 			{
 				Hide();
 			}
@@ -368,25 +354,13 @@ public partial class TerminalPanel : UserControl
 			session.Control.CursorColor = Color.Parse(TerminalScheme.Current?.Ink ?? ColorTheme.Current.Accent);
 			session.Control.FontSize = RowCanvas.FontSizeSetting;
 		}
-		Session current2 = _current;
-		if ((object)current2 == null || !IsVisible)
+		if (_current is null || !IsVisible)
 		{
 			return;
 		}
-		foreach (Session session2 in _sessions)
+		foreach (Session session in _sessions)
 		{
-			Button tab = session2.Tab;
-			IBrush background;
-			if (!(session2 == current2))
-			{
-				IBrush transparent = Brushes.Transparent;
-				background = transparent;
-			}
-			else
-			{
-				background = Palette.Current.Back;
-			}
-			tab.Background = background;
+			session.Tab.Background = session == _current ? Palette.Current.Back : Brushes.Transparent;
 		}
 	}
 }

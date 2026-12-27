@@ -38,9 +38,9 @@ public sealed record ColorTheme(string Id, string Name, bool IsDark, string Chro
 
 	public static void Apply(string id)
 	{
-		Application app = Application.Current;
+		Application app = Application.Current!;
 		ColorTheme colorTheme = (Current = Resolve(id));
-		app.RequestedThemeVariant = (colorTheme.IsDark ? ThemeVariant.Dark : ThemeVariant.Light);
+		app.RequestedThemeVariant = colorTheme.IsDark ? ThemeVariant.Dark : ThemeVariant.Light;
 		Set("Chrome", colorTheme.Chrome);
 		Set("Surface", colorTheme.Back);
 		Set("Line", colorTheme.Line);

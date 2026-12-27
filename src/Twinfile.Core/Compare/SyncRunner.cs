@@ -14,44 +14,38 @@ public static class SyncRunner
 	/// <param name="permanent">Strany, na kterých se maže rovnou natrvalo, protože tam koš není a uživatel s tím souhlasil.</param>
 	public static async Task<OperationResult> RunAsync(Location left, Location right, IEnumerable<(CompareItem Item, SyncAction Action)> plan, IProgress<CopyProgress>? progress = null, CancellationToken ct = default(CancellationToken), IReadOnlySet<SyncAction>? permanent = null)
 	{
-		List<(CompareItem Item, SyncAction Action)> list = plan.ToList();
+		List<(CompareItem Item, SyncAction Action)> items = plan.ToList();
 		CopyEngine engine = new CopyEngine((FileEntry _, FileEntry _, CancellationToken _) => Task.FromResult(new ConflictDecision(ConflictChoice.Overwrite, ApplyToAll: true)));
 		int done = 0;
 		List<OperationError> errors = new List<OperationError>();
-		bool[] array = new bool[2] { true, false };
-		foreach (bool toRight in array)
+		foreach (bool toRight in new[] { true, false })
 		{
 			SyncAction action = (toRight ? SyncAction.CopyToRight : SyncAction.CopyToLeft);
 			Location origin = (toRight ? left : right);
 			Location target = (toRight ? right : left);
-			List<CopyItem> list2 = list.Where(((CompareItem Item, SyncAction Action) p) => p.Action == action).Select(((CompareItem Item, SyncAction Action) p) =>
+			List<CopyItem> copies = items.Where(((CompareItem Item, SyncAction Action) p) => p.Action == action).Select(((CompareItem Item, SyncAction Action) p) =>
 			{
-				FileEntry fileEntry = (toRight ? p.Item.Left : p.Item.Right) ?? throw new InvalidOperationException(L.F($"{p.Item.RelativePath} na zdrojové straně není."));
-				FileEntry fileEntry2 = (toRight ? p.Item.Right : p.Item.Left);
+				FileEntry source = (toRight ? p.Item.Left : p.Item.Right) ?? throw new InvalidOperationException(L.F($"{p.Item.RelativePath} na zdrojové straně není."));
+				FileEntry? existing = (toRight ? p.Item.Right : p.Item.Left);
 				return new CopyItem(origin with
 				{
 					Path = (toRight ? p.Item.LeftDirectory : p.Item.RightDirectory)
-				}, fileEntry, target with
+				}, source, target with
 				{
 					Path = (toRight ? p.Item.RightDirectory : p.Item.LeftDirectory)
-				}, fileEntry2?.Name ?? fileEntry.Name);
+				}, existing?.Name ?? source.Name);
 			}).ToList();
-			if (list2.Count != 0)
+			if (copies.Count != 0)
 			{
-				OperationResult operationResult = await engine.RunAsync(list2, move: false, progress, ct);
-				done += operationResult.FilesDone;
-				errors.AddRange(operationResult.Errors);
+				OperationResult result = await engine.RunAsync(copies, move: false, progress, ct);
+				done += result.FilesDone;
+				errors.AddRange(result.Errors);
 			}
 		}
-		SyncAction[] array2 = new SyncAction[2]
-		{
-			SyncAction.DeleteLeft,
-			SyncAction.DeleteRight
-		};
-		foreach (SyncAction side in array2)
+		foreach (SyncAction side in new[] { SyncAction.DeleteLeft, SyncAction.DeleteRight })
 		{
 			IFileSystem fs = ((side == SyncAction.DeleteLeft) ? left.FileSystem : right.FileSystem);
-			List<FileEntry> entries = (from p in list
+			List<FileEntry> entries = (from p in items
 				where p.Action == side
 				select (side != SyncAction.DeleteLeft) ? p.Item.Right : p.Item.Left).OfType<FileEntry>().ToList();
 			if (entries.Count == 0)

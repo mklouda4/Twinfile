@@ -28,7 +28,7 @@ public static class WindowsShell
 			_menu = CreatePopupMenu();
 			try
 			{
-				IShellFolder shellFolder = null;
+				IShellFolder? shellFolder = null;
 				nint[] array = new nint[paths.Count];
 				Guid id = typeof(IShellFolder).GUID;
 				for (int i = 0; i < paths.Count; i++)
@@ -36,19 +36,12 @@ public static class WindowsShell
 					Check(SHParseDisplayName(paths[i], IntPtr.Zero, out var pidl, 0u, out var _));
 					_pidls.Add(pidl);
 					Check(SHBindToParent(pidl, ref id, out IShellFolder folder, out array[i]));
-					if (shellFolder == null)
-					{
-						shellFolder = folder;
-					}
+					shellFolder ??= folder;
 				}
 				Guid id2 = typeof(IContextMenu).GUID;
-				Check(shellFolder.GetUIObjectOf(Handle(owner), (uint)array.Length, array, ref id2, IntPtr.Zero, out object result2));
-				_shell = (IContextMenu)result2;
-				int num = _shell.QueryContextMenu(_menu, 0u, 1u, 32767u, (uint)(0x10 | (extended ? 256 : 0)));
-				if (num < 0)
-				{
-					Marshal.ThrowExceptionForHR(num);
-				}
+				Check(shellFolder!.GetUIObjectOf(Handle(owner), (uint)array.Length, array, ref id2, IntPtr.Zero, out object menu));
+				_shell = (IContextMenu)menu;
+				Check(_shell.QueryContextMenu(_menu, 0u, FirstId, LastId, (uint)(0x10 | (extended ? 0x100 : 0))));
 			}
 			catch
 			{
@@ -59,47 +52,47 @@ public static class WindowsShell
 
 		public bool Show()
 		{
-			nint num = Handle(_owner);
+			nint window = Handle(_owner);
 			GetCursorPos(out var point);
 			Win32Properties.AddWndProcHookCallback(_owner, OnMessage);
-			uint num2;
+			uint chosen;
 			try
 			{
-				SetForegroundWindow(num);
-				num2 = TrackPopupMenuEx(_menu, 258u, point.X, point.Y, num, IntPtr.Zero);
+				SetForegroundWindow(window);
+				chosen = TrackPopupMenuEx(_menu, 258u, point.X, point.Y, window, IntPtr.Zero);
 			}
 			finally
 			{
 				Win32Properties.RemoveWndProcHookCallback(_owner, OnMessage);
 			}
-			if (num2 == 0)
+			if (chosen == 0)
 			{
 				return false;
 			}
-			if (Verb(num2 - 1) == "rename")
+			if (Verb(chosen - 1) == "rename")
 			{
 				return true;
 			}
-			Invoke((nint)(num2 - 1), point);
+			Invoke((nint)(chosen - 1), point);
 			return false;
 		}
 
 		public void InvokeVerb(string verb)
 		{
-			nint num = Marshal.StringToHGlobalAnsi(verb);
+			nint text = Marshal.StringToHGlobalAnsi(verb);
 			try
 			{
-				Invoke(num, default, verb);
+				Invoke(text, default, verb);
 			}
 			finally
 			{
-				Marshal.FreeHGlobal(num);
+				Marshal.FreeHGlobal(text);
 			}
 		}
 
 		private void Invoke(nint verb, NativePoint at, string? name = null)
 		{
-			nint num = ((name == null) ? verb : Marshal.StringToHGlobalUni(name));
+			nint wide = ((name == null) ? verb : Marshal.StringToHGlobalUni(name));
 			try
 			{
 				InvokeInfo info = new InvokeInfo
@@ -108,50 +101,44 @@ public static class WindowsShell
 					Mask = (uint)(0x4000 | ((name == null) ? 536870912 : 0)),
 					Window = Handle(_owner),
 					Verb = verb,
-					VerbWide = num,
+					VerbWide = wide,
 					Directory = _directory,
 					DirectoryWide = _directory,
 					Show = 1,
 					At = at
 				};
-				int num2 = _shell.InvokeCommand(ref info);
-				bool flag = num2 < 0;
-				if (flag)
+				int code = _shell.InvokeCommand(ref info);
+				if (code is not (OperationAborted or OperationCancelled))
 				{
-					bool flag2 = ((num2 == -2147467260 || num2 == -2147023673) ? true : false);
-					flag = !flag2;
-				}
-				if (flag)
-				{
-					Marshal.ThrowExceptionForHR(num2);
+					Check(code);
 				}
 			}
 			finally
 			{
 				if (name != null)
 				{
-					Marshal.FreeHGlobal(num);
+					Marshal.FreeHGlobal(wide);
 				}
 			}
 		}
 
 		private string Verb(uint index)
 		{
-			nint num = Marshal.AllocHGlobal(520);
+			nint buffer = Marshal.AllocHGlobal(520);
 			try
 			{
-				Marshal.WriteInt16(num, 0);
-				return (_shell.GetCommandString((nint)index, 4u, IntPtr.Zero, num, 260u) == 0) ? (Marshal.PtrToStringUni(num) ?? "") : "";
+				Marshal.WriteInt16(buffer, 0);
+				return (_shell.GetCommandString((nint)index, 4u, IntPtr.Zero, buffer, 260u) == 0) ? (Marshal.PtrToStringUni(buffer) ?? "") : "";
 			}
 			finally
 			{
-				Marshal.FreeHGlobal(num);
+				Marshal.FreeHGlobal(buffer);
 			}
 		}
 
 		private nint OnMessage(nint window, uint message, nint w, nint l, ref bool handled)
 		{
-			if ((message - 43 > 1 && message != 279 && message != 288) || 1 == 0)
+			if (message is not (DrawItem or MeasureItem or InitMenuPopup or MenuChar))
 			{
 				return IntPtr.Zero;
 			}
@@ -164,19 +151,15 @@ public static class WindowsShell
 				handled = true;
 				return message switch
 				{
-					279u => IntPtr.Zero, 
-					288u => result, 
+					InitMenuPopup => IntPtr.Zero, 
+					MenuChar => result, 
 					_ => 1, 
 				};
 			}
-			if (_shell is IContextMenu2 contextMenu2 && message != 288 && contextMenu2.HandleMenuMsg(message, w, l) == 0)
+			if (_shell is IContextMenu2 contextMenu2 && message != MenuChar && contextMenu2.HandleMenuMsg(message, w, l) == 0)
 			{
 				handled = true;
-				if (message != 279)
-				{
-					return 1;
-				}
-				return IntPtr.Zero;
+				return message == InitMenuPopup ? IntPtr.Zero : 1;
 			}
 			return IntPtr.Zero;
 		}
@@ -246,6 +229,7 @@ public static class WindowsShell
 		public nint Process;
 	}
 
+#pragma warning disable CS0649 // Rozložení určuje Windows, nevyplněná pole zůstávají nulová.
 	private struct InvokeInfo
 	{
 		public int Size;
@@ -284,6 +268,7 @@ public static class WindowsShell
 
 		public NativePoint At;
 	}
+#pragma warning restore CS0649
 
 	[ComImport]
 	[Guid("000214E6-0000-0000-C000-000000000046")]
@@ -373,6 +358,19 @@ public static class WindowsShell
 
 	private const uint LastId = 32767u;
 
+	/// <summary>Uživatel akci zrušil (E_ABORT a HRESULT z ERROR_CANCELLED).</summary>
+	private const int OperationAborted = -2147467260;
+
+	private const int OperationCancelled = -2147023673;
+
+	private const uint DrawItem = 0x2B;
+
+	private const uint MeasureItem = 0x2C;
+
+	private const uint InitMenuPopup = 0x117;
+
+	private const uint MenuChar = 0x120;
+
 	public static void ShowProperties(TopLevel owner, IReadOnlyList<string> paths)
 	{
 		if (paths.Count == 1)
@@ -408,10 +406,10 @@ public static class WindowsShell
 		};
 		if (!ShellExecuteExW(ref info))
 		{
-			int lastWin32Error = Marshal.GetLastWin32Error();
-			if (lastWin32Error != 1223)
+			int error = Marshal.GetLastWin32Error();
+			if (error != 1223)
 			{
-				throw new Win32Exception(lastWin32Error);
+				throw new Win32Exception(error);
 			}
 		}
 	}

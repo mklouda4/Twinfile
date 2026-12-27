@@ -17,11 +17,11 @@ public sealed class FolderComparer
 		List<CompareItem> result = new List<CompareItem>();
 		List<int> pending = new List<int>();
 		await WalkAsync(left, right, "", options, result, pending, progress, ct);
-		bool flag = left.FileSystem is LocalFileSystem && right.FileSystem is LocalFileSystem;
+		bool bothLocal = left.FileSystem is LocalFileSystem && right.FileSystem is LocalFileSystem;
 		ParallelOptions parallelOptions = new ParallelOptions
 		{
 			CancellationToken = ct,
-			MaxDegreeOfParallelism = ((!flag) ? 1 : Math.Clamp(Environment.ProcessorCount, 2, 6))
+			MaxDegreeOfParallelism = bothLocal ? Math.Clamp(Environment.ProcessorCount, 2, 6) : 1
 		};
 		await Parallel.ForEachAsync(pending, parallelOptions, async (int index, CancellationToken token) =>
 		{
@@ -29,10 +29,9 @@ public sealed class FolderComparer
 			progress?.Report(item.RelativePath);
 			try
 			{
-				List<CompareItem> list = result;
-				list[index] = item with
+				result[index] = item with
 				{
-					State = await CompareFilesAsync(left.FileSystem, item.Left, right.FileSystem, item.Right, options, token)
+					State = await CompareFilesAsync(left.FileSystem, item.Left!, right.FileSystem, item.Right!, options, token)
 				};
 			}
 			catch (Exception ex) when (CopyEngine.IsExpected(ex, token))
@@ -53,73 +52,68 @@ public sealed class FolderComparer
 		progress?.Report(prefix);
 		Task<IReadOnlyList<FileEntry>> leftTask = left.FileSystem.ListAsync(left.Path, ct);
 		Task<IReadOnlyList<FileEntry>> rightTask = right.FileSystem.ListAsync(right.Path, ct);
-		Task<IReadOnlyList<FileEntry>>[] buffer = new Task<IReadOnlyList<FileEntry>>[2];
-		buffer[0] = leftTask;
-		buffer[1] = rightTask;
-		await Task.WhenAll<IReadOnlyList<FileEntry>>(buffer);
-		Dictionary<string, List<FileEntry>> dictionary = new Dictionary<string, List<FileEntry>>((left.FileSystem.NameComparer == StringComparer.Ordinal && right.FileSystem.NameComparer == StringComparer.Ordinal) ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase);
-		foreach (FileEntry item in rightTask.Result.Where((FileEntry e) => options.IncludeHidden || !e.IsHidden))
+		await Task.WhenAll(leftTask, rightTask);
+		Dictionary<string, List<FileEntry>> rightByName = new Dictionary<string, List<FileEntry>>((left.FileSystem.NameComparer == StringComparer.Ordinal && right.FileSystem.NameComparer == StringComparer.Ordinal) ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase);
+		foreach (FileEntry entry in rightTask.Result.Where((FileEntry e) => options.IncludeHidden || !e.IsHidden))
 		{
-			if (!dictionary.TryGetValue(item.Name, out var value))
+			if (!rightByName.TryGetValue(entry.Name, out var sameName))
 			{
-				value = (dictionary[item.Name] = new List<FileEntry>());
+				sameName = (rightByName[entry.Name] = new List<FileEntry>());
 			}
-			value.Add(item);
+			sameName.Add(entry);
 		}
-		List<(FileEntry, FileEntry)> list2 = new List<(FileEntry, FileEntry)>();
+		List<(FileEntry? Left, FileEntry? Right)> pairs = [];
 		foreach (FileEntry l in leftTask.Result.Where((FileEntry e) => options.IncludeHidden || !e.IsHidden))
 		{
-			FileEntry fileEntry = null;
-			if (dictionary.TryGetValue(l.Name, out var value2))
+			FileEntry? match = null;
+			if (rightByName.TryGetValue(l.Name, out var candidates))
 			{
-				fileEntry = value2.FirstOrDefault((FileEntry r) => r.Name == l.Name) ?? value2[0];
-				value2.Remove(fileEntry);
-				if (value2.Count == 0)
+				match = candidates.FirstOrDefault((FileEntry r) => r.Name == l.Name) ?? candidates[0];
+				candidates.Remove(match);
+				if (candidates.Count == 0)
 				{
-					dictionary.Remove(l.Name);
+					rightByName.Remove(l.Name);
 				}
 			}
-			list2.Add((l, fileEntry));
+			pairs.Add((l, match));
 		}
-		list2.AddRange(from r in dictionary.Values.SelectMany((List<FileEntry> v) => v)
-			select ((FileEntry, FileEntry))(null, r));
+		pairs.AddRange(rightByName.Values.SelectMany(v => v).Select(r => ((FileEntry?)null, (FileEntry?)r)));
 		if (prefix == "")
 		{
-			IReadOnlySet<string> only = options.Only;
+			IReadOnlySet<string>? only = options.Only;
 			if (only != null)
 			{
-				list2.RemoveAll(((FileEntry? L, FileEntry? R) p) => ((object)p.L == null || !only.Contains(p.L.Name)) && ((object)p.R == null || !only.Contains(p.R.Name)));
+				pairs.RemoveAll(p => !only.Contains((p.Left ?? p.Right)!.Name) && (p.Right is null || !only.Contains(p.Right.Name)));
 			}
 		}
-		foreach (var item2 in list2.OrderByDescending(((FileEntry L, FileEntry R) p) => (p.L ?? p.R).IsDirectory).ThenBy(((FileEntry L, FileEntry R) p) => (p.L ?? p.R).Name, StringComparer.CurrentCultureIgnoreCase))
+		foreach (var pair in pairs.OrderByDescending(p => (p.Left ?? p.Right)!.IsDirectory).ThenBy(p => (p.Left ?? p.Right)!.Name, StringComparer.CurrentCultureIgnoreCase))
 		{
-			FileEntry? l2 = item2.Item1;
-			FileEntry? r2 = item2.Item2;
-			string path = prefix + (l2 ?? r2).Name;
-			if ((object)l2 == null)
+			var (leftEntry, rightEntry) = pair;
+			string path = prefix + (leftEntry ?? rightEntry)!.Name;
+			if (leftEntry is null)
 			{
 				result.Add(Item(CompareState.RightOnly));
 			}
-			else if ((object)r2 == null)
+			else if (rightEntry is null)
 			{
 				result.Add(Item(CompareState.LeftOnly));
 			}
-			else if (l2.IsDirectory != r2.IsDirectory)
+			else if (leftEntry.IsDirectory != rightEntry.IsDirectory)
 			{
 				result.Add(Item(CompareState.Error, L.T("Na jedné straně je soubor a na druhé složka.")));
 			}
-			else if (l2.IsDirectory)
+			else if (leftEntry.IsDirectory)
 			{
-				if (options.Recursive && !l2.IsLink && !r2.IsLink)
+				if (options.Recursive && !leftEntry.IsLink && !rightEntry.IsLink)
 				{
 					try
 					{
 						await WalkAsync(left with
 						{
-							Path = l2.Path
+							Path = leftEntry.Path
 						}, right with
 						{
-							Path = r2.Path
+							Path = rightEntry.Path
 						}, path + "/", options, result, pending, progress, ct);
 					}
 					catch (Exception ex) when (CopyEngine.IsExpected(ex, ct))
@@ -128,7 +122,7 @@ public sealed class FolderComparer
 					}
 				}
 			}
-			else if (options.ByContent && l2.Size == r2.Size)
+			else if (options.ByContent && leftEntry.Size == rightEntry.Size)
 			{
 				pending.Add(result.Count);
 				result.Add(Item(CompareState.Different));
@@ -137,7 +131,7 @@ public sealed class FolderComparer
 			{
 				try
 				{
-					result.Add(Item(await CompareFilesAsync(left.FileSystem, l2, right.FileSystem, r2, options, ct)));
+					result.Add(Item(await CompareFilesAsync(left.FileSystem, leftEntry, right.FileSystem, rightEntry, options, ct)));
 				}
 				catch (Exception ex2) when (CopyEngine.IsExpected(ex2, ct))
 				{
@@ -146,7 +140,7 @@ public sealed class FolderComparer
 			}
 			CompareItem Item(CompareState state, string? note = null)
 			{
-				return new CompareItem(path, l2, r2, left.Path, right.Path, state, note);
+				return new CompareItem(path, leftEntry, rightEntry, left.Path, right.Path, state, note);
 			}
 		}
 	}
@@ -184,40 +178,27 @@ public sealed class FolderComparer
 
 	public static async Task<long?> FirstDifferenceAsync(IFileSystem leftFs, FileEntry l, IFileSystem rightFs, FileEntry r, CancellationToken ct)
 	{
-		long? result;
-		await using (Stream a = await leftFs.OpenReadAsync(l.Path, ct))
+		await using Stream a = await leftFs.OpenReadAsync(l.Path, ct);
+		await using Stream b = await rightFs.OpenReadAsync(r.Path, ct);
+		int size = (int)Math.Clamp(Math.Max(l.Size, r.Size) + 1, 1024L, 262144L);
+		byte[] bufferA = new byte[size];
+		byte[] bufferB = new byte[size];
+		long position = 0L;
+		while (true)
 		{
-			long? num3;
-			await using (Stream b = await rightFs.OpenReadAsync(r.Path, ct))
+			Task<int> readA = a.ReadAtLeastAsync(bufferA, bufferA.Length, throwOnEndOfStream: false, ct).AsTask();
+			Task<int> readB = b.ReadAtLeastAsync(bufferB, bufferB.Length, throwOnEndOfStream: false, ct).AsTask();
+			await Task.WhenAll(readA, readB);
+			int same = bufferA.AsSpan(0, readA.Result).CommonPrefixLength(bufferB.AsSpan(0, readB.Result));
+			if (same < Math.Max(readA.Result, readB.Result))
 			{
-				int num = (int)Math.Clamp(Math.Max(l.Size, r.Size) + 1, 1024L, 262144L);
-				byte[] bufferA = new byte[num];
-				byte[] bufferB = new byte[num];
-				long position = 0L;
-				while (true)
-				{
-					Task<int> readA = a.ReadAtLeastAsync(bufferA, bufferA.Length, throwOnEndOfStream: false, ct).AsTask();
-					Task<int> readB = b.ReadAtLeastAsync(bufferB, bufferB.Length, throwOnEndOfStream: false, ct).AsTask();
-					Task<int>[] buffer = new Task<int>[2];
-					buffer[0] = readA;
-					buffer[1] = readB;
-					await Task.WhenAll<int>(buffer);
-					int num2 = ((ReadOnlySpan<byte>)bufferA.AsSpan(0, readA.Result)).CommonPrefixLength((ReadOnlySpan<byte>)bufferB.AsSpan(0, readB.Result));
-					if (num2 < Math.Max(readA.Result, readB.Result))
-					{
-						num3 = position + num2;
-						break;
-					}
-					if (readA.Result == 0)
-					{
-						num3 = null;
-						break;
-					}
-					position += num2;
-				}
+				return position + same;
 			}
-			result = num3;
+			if (readA.Result == 0)
+			{
+				return null;
+			}
+			position += same;
 		}
-		return result;
 	}
 }

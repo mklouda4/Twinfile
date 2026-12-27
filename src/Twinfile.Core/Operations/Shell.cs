@@ -98,7 +98,7 @@ public static partial class Shell
 
 	public static ProcessStartInfo Build(ShellKind kind, string command, string directory)
 	{
-		ProcessStartInfo processStartInfo = new ProcessStartInfo(Program(kind))
+		ProcessStartInfo program = new ProcessStartInfo(Program(kind))
 		{
 			WorkingDirectory = directory,
 			UseShellExecute = false,
@@ -114,30 +114,30 @@ public static partial class Shell
 		case ShellKind.Cmd:
 			// Kódování si cmd přečte jen při startu, proto příkaz spouští až druhý cmd. Dostane ho z proměnné s opožděným
 			// dosazením, takže ho ten první nečte a uvozovky, & ani % v něm nic nerozbijí. Stejně dostane síťovou složku.
-			processStartInfo.Environment[CommandVariable] = command;
-			processStartInfo.Arguments = "/d /v:on /s /c \"" + InSystem("chcp.com") + " 65001>nul & " + (IsUnc(directory) ? "pushd \"!" + DirectoryVariable + "!\" && " : "") + InSystem("cmd.exe") + " /d /s /c \"!" + CommandVariable + "!\"\"";
+			program.Environment[CommandVariable] = command;
+			program.Arguments = "/d /v:on /s /c \"" + InSystem("chcp.com") + " 65001>nul & " + (IsUnc(directory) ? "pushd \"!" + DirectoryVariable + "!\" && " : "") + InSystem("cmd.exe") + " /d /s /c \"!" + CommandVariable + "!\"\"";
 			if (IsUnc(directory))
 			{
-				processStartInfo.Environment[DirectoryVariable] = directory;
-				processStartInfo.WorkingDirectory = Path.GetTempPath();
+				program.Environment[DirectoryVariable] = directory;
+				program.WorkingDirectory = Path.GetTempPath();
 			}
 			break;
 		case ShellKind.Bash:
-			processStartInfo.ArgumentList.Add("-c");
-			processStartInfo.ArgumentList.Add(command);
+			program.ArgumentList.Add("-c");
+			program.ArgumentList.Add(command);
 			break;
 		default:
 		{
-			string[] array = new string[3] { "-NoLogo", "-NonInteractive", "-Command" };
-			foreach (string item in array)
+			string[] options = new string[3] { "-NoLogo", "-NonInteractive", "-Command" };
+			foreach (string option in options)
 			{
-				processStartInfo.ArgumentList.Add(item);
+				program.ArgumentList.Add(option);
 			}
-			processStartInfo.ArgumentList.Add("[Console]::OutputEncoding = [Text.Encoding]::UTF8; $ProgressPreference = 'SilentlyContinue'; " + command);
+			program.ArgumentList.Add("[Console]::OutputEncoding = [Text.Encoding]::UTF8; $ProgressPreference = 'SilentlyContinue'; " + command);
 			break;
 		}
 		}
-		return processStartInfo;
+		return program;
 	}
 
 	/// <summary>Text mezi procenty cmd nahradí proměnnou i v uvozovkách a zakázat mu to nejde.</summary>
@@ -163,27 +163,20 @@ public static partial class Shell
 	{
 		if (!OperatingSystem.IsWindows())
 		{
-			ProcessStartInfo processStartInfo = new ProcessStartInfo("x-terminal-emulator")
+			ProcessStartInfo linux = new ProcessStartInfo("x-terminal-emulator")
 			{
 				WorkingDirectory = directory
 			};
 			if (command != null)
 			{
-				string[] array = new string[4]
+				foreach (string argument in new[] { "-e", "bash", "-c", command + "; exec bash" })
 				{
-					"-e",
-					"bash",
-					"-c",
-					command + "; exec bash"
-				};
-				foreach (string item in array)
-				{
-					processStartInfo.ArgumentList.Add(item);
+					linux.ArgumentList.Add(argument);
 				}
 			}
-			return processStartInfo;
+			return linux;
 		}
-		ProcessStartInfo processStartInfo2 = new ProcessStartInfo(Program(kind))
+		ProcessStartInfo program = new ProcessStartInfo(Program(kind))
 		{
 			WorkingDirectory = directory,
 			UseShellExecute = true
@@ -192,23 +185,22 @@ public static partial class Shell
 		{
 			if (IsUnc(directory))
 			{
-				processStartInfo2.WorkingDirectory = Path.GetTempPath();
+				program.WorkingDirectory = Path.GetTempPath();
 			}
-			string text = (Enter(directory) + command).TrimEnd(new char[2] { ' ', '&' });
-			if (text != "")
+			string start = (Enter(directory) + command).TrimEnd(' ', '&');
+			if (start != "")
 			{
-				processStartInfo2.Arguments = "/s /k \"" + text + "\"";
+				program.Arguments = "/s /k \"" + start + "\"";
 			}
 		}
 		else if (command != null)
 		{
-			string[] array = new string[3] { "-NoExit", "-Command", command };
-			foreach (string item2 in array)
+			foreach (string argument in new[] { "-NoExit", "-Command", command })
 			{
-				processStartInfo2.ArgumentList.Add(item2);
+				program.ArgumentList.Add(argument);
 			}
 		}
-		return processStartInfo2;
+		return program;
 	}
 
 	public static (string Program, string[] Arguments, string Directory) Interactive(ShellKind kind, string directory)
@@ -283,10 +275,10 @@ public static partial class Shell
 	public static string? ChangeDirectoryTarget(string command, string current)
 	{
 		command = command.Trim();
-		string text;
+		string target;
 		if (OperatingSystem.IsWindows() && Drive().IsMatch(command))
 		{
-			text = command + "\\";
+			target = command + "\\";
 		}
 		else
 		{
@@ -295,14 +287,13 @@ public static partial class Shell
 			{
 				return null;
 			}
-			text = match.Groups[1].Value.Trim();
-			if ((text.StartsWith('"') && text.EndsWith('"') && text.Length > 1) || (text.StartsWith('\'') && text.EndsWith('\'') && text.Length > 1))
+			target = match.Groups[1].Value.Trim();
+			if (target is ['"', .., '"'] or ['\'', .., '\''])
 			{
-				string text2 = text;
-				text = text2.Substring(1, text2.Length - 1 - 1);
+				target = target[1..^1];
 			}
 		}
-		if (text == "")
+		if (target == "")
 		{
 			if (!OperatingSystem.IsWindows())
 			{
@@ -310,13 +301,11 @@ public static partial class Shell
 			}
 			return null;
 		}
-		if (text == "~" || text.StartsWith("~/") || text.StartsWith("~\\"))
+		if (target == "~" || target.StartsWith("~/") || target.StartsWith("~\\"))
 		{
-			string folderPath = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-			string text2 = text;
-			text = folderPath + text2.Substring(1, text2.Length - 1);
+			target = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) + target[1..];
 		}
-		return Path.GetFullPath(Environment.ExpandEnvironmentVariables(text), current);
+		return Path.GetFullPath(Environment.ExpandEnvironmentVariables(target), current);
 	}
 
 	public static string Quote(ShellKind kind, string name)
@@ -336,14 +325,11 @@ public static partial class Shell
 	public static async Task<int> RunAsync(ProcessStartInfo info, Action<string, bool> onLine, CancellationToken ct)
 	{
 		Stopwatch last;
-		using (Process process = Process.Start(info))
+		using (Process? process = Process.Start(info)!)
 		{
 			process.StandardInput.Close();
 			last = Stopwatch.StartNew();
-			Task[] buffer = new Task[2];
-			buffer[0] = ReadAsync(process.StandardOutput, isError: false);
-			buffer[1] = ReadAsync(process.StandardError, isError: true);
-			Task readers = Task.WhenAll(buffer);
+			Task readers = Task.WhenAll(ReadAsync(process.StandardOutput, isError: false), ReadAsync(process.StandardError, isError: true));
 			try
 			{
 				await process.WaitForExitAsync(ct);
@@ -363,34 +349,22 @@ public static partial class Shell
 			{
 				await Task.WhenAny(readers, Task.Delay(50, ct));
 			}
-			readers.ContinueWith((Task t) => t.Exception, TaskScheduler.Default);
+			_ = readers.ContinueWith((Task t) => t.Exception, TaskScheduler.Default);
 			return process.ExitCode;
 		}
 		async Task ReadAsync(StreamReader reader, bool isError)
 		{
 			while (true)
 			{
-				string text = await reader.ReadLineAsync(CancellationToken.None);
+				string? text = await reader.ReadLineAsync(CancellationToken.None);
 				if (text == null)
 				{
 					break;
 				}
 				last.Restart();
 				text = Escape().Replace(text, "");
-				int num = text.TrimEnd('\r').LastIndexOf('\r');
-				Action<string, bool> action = onLine;
-				string arg;
-				if (num < 0)
-				{
-					arg = text;
-				}
-				else
-				{
-					string text2 = text;
-					int num2 = num + 1;
-					arg = text2.Substring(num2, text2.Length - num2);
-				}
-				action(arg, isError);
+				// Z průběhu přepisovaného na místě jen poslední stav.
+				onLine(text[(text.TrimEnd('\r').LastIndexOf('\r') + 1)..], isError);
 			}
 		}
 	}

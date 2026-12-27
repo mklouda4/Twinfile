@@ -41,13 +41,13 @@ public sealed record Place(Location Location, Place? Owner = null, string? Owner
 	{
 		get
 		{
-			if ((object)Owner == null)
+			if (Owner is null)
 			{
 				return ((Location.FileSystem is LocalFileSystem) ? "" : (Location.FileSystem.DisplayName + ":")) + Location.Path;
 			}
 			IFileSystem fileSystem = Owner.Location.FileSystem;
-			bool flag = ((fileSystem is LocalFileSystem || fileSystem is ZipFileSystem) ? true : false);
-			return flag ? (Owner.Display.TrimEnd(new char[2] { '/', '\\' }) + Path.DirectorySeparatorChar + OwnerItem + Location.Path) : (OwnerItem + Location.Path);
+			bool onDisk = fileSystem is LocalFileSystem or ZipFileSystem;
+			return onDisk ? (Owner.Display.TrimEnd(new char[2] { '/', '\\' }) + Path.DirectorySeparatorChar + OwnerItem + Location.Path) : (OwnerItem + Location.Path);
 		}
 	}
 }

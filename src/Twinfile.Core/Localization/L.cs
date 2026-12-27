@@ -43,8 +43,7 @@ public static class L
 		if (string.IsNullOrEmpty(code) || Available.All(((string Code, string Name) a) => a.Code != code))
 		{
 			string twoLetterISOLanguageName = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
-			bool flag = ((twoLetterISOLanguageName == "cs" || twoLetterISOLanguageName == "sk") ? true : false);
-			code = (flag ? "cs" : "en");
+			code = twoLetterISOLanguageName is "cs" or "sk" ? "cs" : "en";
 		}
 		if (code == Language)
 		{
@@ -66,8 +65,8 @@ public static class L
 		{
 			return new Dictionary<string, string>();
 		}
-		using Stream utf8Json = typeof(L).Assembly.GetManifestResourceStream("Twinfile.Languages." + code + ".json");
-		return JsonSerializer.Deserialize<Dictionary<string, string>>(utf8Json);
+		using Stream json = typeof(L).Assembly.GetManifestResourceStream("Twinfile.Languages." + code + ".json")!;
+		return JsonSerializer.Deserialize<Dictionary<string, string>>(json)!;
 	}
 
 	public static string N(string czech)
@@ -87,7 +86,7 @@ public static class L
 
 	public static Text Bind(string czech)
 	{
-		if (!Bound.TryGetValue(czech, out Text value))
+		if (!Bound.TryGetValue(czech, out Text? value))
 		{
 			value = (Bound[czech] = new Text(czech));
 		}

@@ -14,46 +14,32 @@ public static class Format
 		{
 			return bytes.ToString(Culture) + " B";
 		}
-		double num = bytes;
-		string[] array = new string[5] { "kB", "MB", "GB", "TB", "PB" };
-		int num2 = -1;
+		double value = bytes;
+		string[] units = ["kB", "MB", "GB", "TB", "PB"];
+		int unit = -1;
 		do
 		{
-			num /= 1024.0;
-			num2++;
+			value /= 1024.0;
+			unit++;
 		}
-		while (num >= 1024.0 && num2 < array.Length - 1);
-		return num.ToString((num < 10.0) ? "0.0" : "#,0", Culture) + " " + array[num2];
+		while (value >= 1024.0 && unit < units.Length - 1);
+		return value.ToString(value < 10.0 ? "0.0" : "#,0", Culture) + " " + units[unit];
 	}
 
 	public static string Date(DateTime utc)
 	{
-		if (!(utc == DateTime.UnixEpoch))
-		{
-			return utc.ToLocalTime().ToString((L.Language == "cs") ? "dd.MM.yyyy HH:mm" : "dd/MM/yyyy HH:mm", Culture);
-		}
-		return "";
+		return utc == DateTime.UnixEpoch ? "" : utc.ToLocalTime().ToString(L.Language == "cs" ? "dd.MM.yyyy HH:mm" : "dd/MM/yyyy HH:mm", Culture);
 	}
 
 	public static string Count(int n, string one, string few, string many)
 	{
-		string text = n.ToString("#,0", Culture);
-		string czech;
-		switch (n)
+		string czech = n switch
 		{
-		default:
-			czech = many;
-			break;
-		case 2:
-		case 3:
-		case 4:
-			czech = few;
-			break;
-		case 1:
-			czech = one;
-			break;
-		}
-		return text + " " + L.T(czech);
+			1 => one,
+			2 or 3 or 4 => few,
+			_ => many
+		};
+		return n.ToString("#,0", Culture) + " " + L.T(czech);
 	}
 
 	public static string Files(int n)

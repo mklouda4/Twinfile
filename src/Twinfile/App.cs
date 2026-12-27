@@ -1,4 +1,3 @@
-using Avalonia.Markup.Xaml;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -38,7 +37,7 @@ public partial class App : Application
 	{
 		if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime classicDesktopStyleApplicationLifetime)
 		{
-			JsonStore.ImportFrom(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(JsonStore.DataDirectory), "MjFiles"), JsonStore.DataDirectory);
+			JsonStore.ImportFrom(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(JsonStore.DataDirectory)!, "MjFiles"), JsonStore.DataDirectory);
 			AppState state = new AppState(JsonStore.DataDirectory);
 			MainWindow window = new MainWindow(state, Program.StartPath);
 			classicDesktopStyleApplicationLifetime.MainWindow = window;

@@ -105,8 +105,8 @@ public partial class SearchWindow : Window, IServerWindow
 
 	private void Locate()
 	{
-		SearchHit current = Current;
-		if ((object)current != null)
+		SearchHit? current = Current;
+		if (current is not null)
 		{
 			Located?.Invoke(_place with
 			{
@@ -120,11 +120,11 @@ public partial class SearchWindow : Window, IServerWindow
 
 	private void View()
 	{
-		SearchHit current = Current;
-		if ((object)current != null)
+		SearchHit? current = Current;
+		if (current is not null)
 		{
 			FileEntry entry = current.Entry;
-			if ((object)entry != null && !entry.IsDirectory)
+			if (entry is not null && !entry.IsDirectory)
 			{
 				ViewRequested?.Invoke(_place.Location.FileSystem, current.Entry);
 			}
@@ -133,7 +133,7 @@ public partial class SearchWindow : Window, IServerWindow
 
 	private async void OnKey(object? sender, KeyEventArgs e)
 	{
-		bool flag = e.Source is TextBox;
+		bool typing = e.Source is TextBox;
 		if (e.Key == Key.Escape)
 		{
 			if (_search != null)
@@ -145,11 +145,11 @@ public partial class SearchWindow : Window, IServerWindow
 				Close();
 			}
 		}
-		else if ((e.Key == Key.Return) & flag)
+		else if ((e.Key == Key.Return) & typing)
 		{
 			await StartAsync();
 		}
-		else if (((e.Key == Key.Down) & flag) && List.Count > 0)
+		else if (((e.Key == Key.Down) & typing) && List.Count > 0)
 		{
 			List.Focus();
 		}
@@ -197,7 +197,7 @@ public partial class SearchWindow : Window, IServerWindow
 		};
 		timer.Start();
 		Stopwatch clock = Stopwatch.StartNew();
-		string result = null;
+		string? result = null;
 		try
 		{
 			IFileSystem fs = _place.Location.FileSystem;
@@ -229,10 +229,9 @@ public partial class SearchWindow : Window, IServerWindow
 		}
 		void Flush()
 		{
-			SearchHit result2;
-			while (hits.TryDequeue(out result2))
+			while (hits.TryDequeue(out SearchHit? hit))
 			{
-				List.Rows.Add(result2);
+				List.Rows.Add(hit);
 			}
 			List.Refresh();
 		}

@@ -51,11 +51,11 @@ public sealed class AppState
 
 	public IFileSystem? OpenArchive(string path)
 	{
-		if (_archives.TryGetValue(path, out IFileSystem value))
+		if (_archives.TryGetValue(path, out IFileSystem? value))
 		{
 			return value;
 		}
-		IFileSystem fileSystem = Archives.TryOpen(path);
+		IFileSystem? fileSystem = Archives.TryOpen(path);
 		if (fileSystem == null)
 		{
 			return null;

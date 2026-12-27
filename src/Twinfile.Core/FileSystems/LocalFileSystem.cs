@@ -97,8 +97,8 @@ public sealed class LocalFileSystem : IFileSystem, IAsyncDisposable
 					return (FileEntry?)null;
 				}
 			}
-			bool flag = fileSystemInfo is DirectoryInfo;
-			return new FileEntry(fileSystemInfo.Name, fileSystemInfo.FullName, flag, flag ? 0 : ((FileInfo)fileSystemInfo).Length, fileSystemInfo.LastWriteTimeUtc, (fileSystemInfo.Attributes & FileAttributes.Hidden) != 0, (fileSystemInfo.Attributes & FileAttributes.ReparsePoint) != 0);
+			bool isDirectory = fileSystemInfo is DirectoryInfo;
+			return new FileEntry(fileSystemInfo.Name, fileSystemInfo.FullName, isDirectory, isDirectory ? 0 : ((FileInfo)fileSystemInfo).Length, fileSystemInfo.LastWriteTimeUtc, (fileSystemInfo.Attributes & FileAttributes.Hidden) != 0, (fileSystemInfo.Attributes & FileAttributes.ReparsePoint) != 0);
 		}, ct);
 	}
 

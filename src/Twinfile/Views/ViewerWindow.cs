@@ -32,7 +32,7 @@ public partial class ViewerWindow : Window
 	public ViewerCanvas Canvas { get; } = new ViewerCanvas();
 
 	public ViewerWindow()
-		: this(Environment.ProcessPath, "")
+		: this(Environment.ProcessPath!, "")
 	{
 	}
 
@@ -89,14 +89,14 @@ public partial class ViewerWindow : Window
 
 	private async void OnKey(object? sender, KeyEventArgs e)
 	{
-		bool isKeyboardFocusWithin = SearchBox.IsKeyboardFocusWithin;
+		bool inSearch = SearchBox.IsKeyboardFocusWithin;
 		if (e.Key == Key.Escape)
 		{
 			if (_search != null)
 			{
 				_search.Cancel();
 			}
-			else if (isKeyboardFocusWithin)
+			else if (inSearch)
 			{
 				Canvas.Focus();
 			}
@@ -105,7 +105,7 @@ public partial class ViewerWindow : Window
 				Close();
 			}
 		}
-		else if (e.Key == Key.F3 || ((e.Key == Key.Return) & isKeyboardFocusWithin))
+		else if (e.Key == Key.F3 || (e.Key == Key.Return && inSearch))
 		{
 			await FindAsync();
 		}
@@ -114,13 +114,13 @@ public partial class ViewerWindow : Window
 			SearchBox.Focus();
 			SearchBox.SelectAll();
 		}
-		else if (!isKeyboardFocusWithin && e.KeyModifiers == KeyModifiers.None && e.Key == Key.H)
+		else if (!inSearch && e.KeyModifiers == KeyModifiers.None && e.Key == Key.H)
 		{
 			HexButton.IsChecked = !HexButton.IsChecked;
 		}
 		else
 		{
-			if (isKeyboardFocusWithin || e.KeyModifiers != KeyModifiers.None || e.Key != Key.W)
+			if (inSearch || e.KeyModifiers != KeyModifiers.None || e.Key != Key.W)
 			{
 				return;
 			}
@@ -139,21 +139,8 @@ public partial class ViewerWindow : Window
 		}
 		_search?.Cancel();
 		CancellationTokenSource search = (_search = new CancellationTokenSource());
-		long? hit = Canvas.Hit;
-		long num;
-		if (hit.HasValue)
-		{
-			long valueOrDefault = hit.GetValueOrDefault();
-			if (valueOrDefault >= Canvas.Top)
-			{
-				num = valueOrDefault + 2;
-				goto IL_00d8;
-			}
-		}
-		num = Canvas.Top;
-		goto IL_00d8;
-		IL_00d8:
-		long from = num;
+		// Hledá se za posledním nálezem, a když už není vidět, tak od začátku obrazovky. V UTF-16 začíná znak na sudém místě.
+		long from = Canvas.Hit is { } last && last >= Canvas.Top ? last + 2 : Canvas.Top;
 		from -= from % 2;
 		Progress<double> progress = new Progress<double>((double p) =>
 		{
@@ -165,32 +152,22 @@ public partial class ViewerWindow : Window
 		Message.Text = L.T("Hledám…");
 		try
 		{
-			long? num2 = await _file.FindAsync(text, from, CaseBox.IsChecked == true, progress, search.Token);
-			if (!num2.HasValue && from > 0)
+			long? found = await _file.FindAsync(text, from, CaseBox.IsChecked == true, progress, search.Token);
+			if (found == null && from > 0)
 			{
-				num2 = await _file.FindAsync(text, 0L, CaseBox.IsChecked == true, progress, search.Token);
-				if (num2.HasValue)
-				{
-					_wrapped = true;
-				}
+				found = await _file.FindAsync(text, 0L, CaseBox.IsChecked == true, progress, search.Token);
+				_wrapped = found != null;
 			}
 			_search = null;
-			if (num2.HasValue)
+			if (found is { } hit)
 			{
-				long valueOrDefault2 = num2.GetValueOrDefault();
-				Canvas.ShowHit(valueOrDefault2, Encoding.UTF8.GetByteCount(text));
-			}
-			TextBlock message = Message;
-			string? text2;
-			if (num2.HasValue)
-			{
-				text2 = (_wrapped ? L.T("Hledání pokračovalo od začátku") : "");
+				Canvas.ShowHit(hit, Encoding.UTF8.GetByteCount(text));
+				Message.Text = _wrapped ? L.T("Hledání pokračovalo od začátku") : "";
 			}
 			else
 			{
-				text2 = L.F($"„{text}“ v souboru není");
+				Message.Text = L.F($"„{text}“ v souboru není");
 			}
-			message.Text = text2;
 			_wrapped = false;
 		}
 		catch (OperationCanceledException)
@@ -201,10 +178,10 @@ public partial class ViewerWindow : Window
 				Message.Text = L.T("Hledání zrušeno");
 			}
 		}
-		catch (IOException ex2)
+		catch (IOException e)
 		{
 			_search = null;
-			Message.Text = ex2.Message;
+			Message.Text = e.Message;
 		}
 	}
 }

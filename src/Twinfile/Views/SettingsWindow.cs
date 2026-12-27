@@ -49,7 +49,6 @@ public partial class SettingsWindow : Window
 
 	public SettingsWindow(AppState state)
 	{
-		SettingsWindow settingsWindow = this;
 		_state = state;
 		InitializeComponent();
 		VersionText.Text = "Twinfile " + AppInfo.Version;
@@ -61,11 +60,11 @@ public partial class SettingsWindow : Window
 		FontBox.Value = (decimal)s.FontSize;
 		FontBox.ValueChanged += (object? _, NumericUpDownValueChangedEventArgs _) =>
 		{
-			settingsWindow.Preview();
+			Preview();
 		};
 		Closed += (object? _, EventArgs _) =>
 		{
-			if (!settingsWindow._saved)
+			if (!_saved)
 			{
 				Preview(s.Theme, s.FontSize);
 			}
@@ -76,9 +75,9 @@ public partial class SettingsWindow : Window
 		{
 			foreach (CommandInfo item in Shortcuts.All)
 			{
-				settingsWindow._shortcuts[item.Id] = item.Default;
+				_shortcuts[item.Id] = item.Default;
 			}
-			settingsWindow.BuildShortcuts();
+			BuildShortcuts();
 		};
 		TypingBox.ItemsSource = new string[3]
 		{
@@ -106,15 +105,15 @@ public partial class SettingsWindow : Window
 		InkPicker.Color = (Color.TryParse(s.TerminalInk, out var color2) ? color2 : Colors.White);
 		SchemeBox.SelectionChanged += (object? _, SelectionChangedEventArgs _) =>
 		{
-			settingsWindow.ShowScheme();
+			ShowScheme();
 		};
 		BackPicker.ColorChanged += (object? _, ColorChangedEventArgs _) =>
 		{
-			settingsWindow.ShowScheme();
+			ShowScheme();
 		};
 		InkPicker.ColorChanged += (object? _, ColorChangedEventArgs _) =>
 		{
-			settingsWindow.ShowScheme();
+			ShowScheme();
 		};
 		ShowScheme();
 		CommandLineBox.IsChecked = s.ShowCommandLine;
@@ -126,23 +125,23 @@ public partial class SettingsWindow : Window
 		}
 		ViewerBrowse.Click += async (object? _, RoutedEventArgs _) =>
 		{
-			await settingsWindow.BrowseAsync(settingsWindow.ViewerText);
+			await BrowseAsync(ViewerText);
 		};
 		EditorBrowse.Click += async (object? _, RoutedEventArgs _) =>
 		{
-			await settingsWindow.BrowseAsync(settingsWindow.EditorText);
+			await BrowseAsync(EditorText);
 		};
 		AddRule.Click += (object? _, RoutedEventArgs _) =>
 		{
-			settingsWindow.AddRuleRow(new EditorRule()).Focus();
+			AddRuleRow(new EditorRule()).Focus();
 		};
 		SaveButton.Click += (object? _, RoutedEventArgs _) =>
 		{
-			settingsWindow.Save();
+			Save();
 		};
 		CancelButton.Click += (object? _, RoutedEventArgs _) =>
 		{
-			settingsWindow.Close(false);
+			Close(false);
 		};
 	}
 
@@ -235,9 +234,9 @@ public partial class SettingsWindow : Window
 	private void ShowScheme()
 	{
 		CustomColors.IsVisible = SchemeId == "Custom";
-		TerminalScheme terminalScheme = TerminalScheme.Resolve(SchemeId, Hex(BackPicker.Color), Hex(InkPicker.Color));
-		SchemeSample.Background = (((object)terminalScheme == null) ? Palette.Current.Back : Brush.Parse(terminalScheme.Back));
-		SchemeText.Foreground = (((object)terminalScheme == null) ? Palette.Current.Ink : Brush.Parse(terminalScheme.Ink));
+		TerminalScheme? terminalScheme = TerminalScheme.Resolve(SchemeId, Hex(BackPicker.Color), Hex(InkPicker.Color));
+		SchemeSample.Background = ((terminalScheme is null) ? Palette.Current.Back : Brush.Parse(terminalScheme.Back));
+		SchemeText.Foreground = ((terminalScheme is null) ? Palette.Current.Ink : Brush.Parse(terminalScheme.Ink));
 	}
 
 	private void BuildShortcuts()
@@ -310,8 +309,8 @@ public partial class SettingsWindow : Window
 					else
 					{
 						string pressed = Shortcuts.Format(e.Key, e.KeyModifiers);
-						CommandInfo commandInfo = Shortcuts.All.FirstOrDefault((CommandInfo c) => c.Scope == command.Scope && c.Id != command.Id && _shortcuts[c.Id] == pressed);
-						string text = Shortcuts.Problem(command.Scope, pressed) ?? (((object)commandInfo == null) ? null : L.F($"{Shortcuts.Display(pressed)} už používá „{L.T(commandInfo.Name)}“. Nejdřív ji tam zruš."));
+						CommandInfo? commandInfo = Shortcuts.All.FirstOrDefault((CommandInfo c) => c.Scope == command.Scope && c.Id != command.Id && _shortcuts[c.Id] == pressed);
+						string? text = Shortcuts.Problem(command.Scope, pressed) ?? ((commandInfo is null) ? null : L.F($"{Shortcuts.Display(pressed)} už používá „{L.T(commandInfo.Name)}“. Nejdřív ji tam zruš."));
 						Problem.IsVisible = false;
 						if (text == null)
 						{
@@ -416,7 +415,7 @@ public partial class SettingsWindow : Window
 		if (readOnlyList != null && readOnlyList.Count == 1)
 		{
 			IStorageFile item = readOnlyList[0];
-			string text = item.TryGetLocalPath();
+			string? text = item.TryGetLocalPath();
 			if (text != null)
 			{
 				target.Text = text;
@@ -436,7 +435,7 @@ public partial class SettingsWindow : Window
 	private void Save()
 	{
 		List<EditorRule> list = (from g in Rules.Children.OfType<Grid>()
-			select ((TextBox Extensions, TextBox Program))((TextBox, TextBox))g.Tag into r
+			select ((TextBox Extensions, TextBox Program))((TextBox, TextBox))g.Tag! into r
 			select new EditorRule
 			{
 				Extensions = (r.Extensions.Text?.Trim() ?? ""),
@@ -449,7 +448,7 @@ public partial class SettingsWindow : Window
 			Fail(L.T("U každé výjimky vyplň přípony i program."));
 			return;
 		}
-		string text = list.Select((EditorRule r) => r.Program).Append(Program(ViewerText)).Append(Program(EditorText))
+		string? text = list.Select((EditorRule r) => r.Program).Append(Program(ViewerText)).Append(Program(EditorText))
 			.OfType<string>()
 			.Select(Environment.ExpandEnvironmentVariables)
 			.FirstOrDefault((string p) => Path.IsPathRooted(p) && !File.Exists(p));

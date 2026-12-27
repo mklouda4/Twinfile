@@ -4,9 +4,9 @@ namespace Twinfile.Core.Compare;
 
 public sealed record CompareItem(string RelativePath, FileEntry? Left, FileEntry? Right, string LeftDirectory, string RightDirectory, CompareState State, string? Note = null)
 {
-	public bool IsDirectory => (Left ?? Right).IsDirectory;
+	public bool IsDirectory => (Left ?? Right)!.IsDirectory;
 
-	public string Name => (Left ?? Right).Name;
+	public string Name => (Left ?? Right)!.Name;
 
 	public SyncAction SuggestedAction
 	{

@@ -19,43 +19,43 @@ public sealed class VirtualTree
 
 	public bool Add(string key, bool isDirectory, long size, DateTime modifiedUtc)
 	{
-		string[] array = (from p in key.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries)
+		string[] parts = (from p in key.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries)
 			where p != "."
 			select p).ToArray();
-		if (array.Length == 0 || array.Contains(".."))
+		if (parts.Length == 0 || parts.Contains(".."))
 		{
 			return false;
 		}
 		Node node = _root;
-		for (int num = 0; num < array.Length; num++)
+		for (int i = 0; i < parts.Length; i++)
 		{
-			string path = UnixPath.Combine(node.Entry.Path, array[num]);
-			if (num == array.Length - 1 && !isDirectory)
+			string path = UnixPath.Combine(node.Entry.Path, parts[i]);
+			if (i == parts.Length - 1 && !isDirectory)
 			{
-				node.Children[array[num]] = new Node(new FileEntry(array[num], path, IsDirectory: false, size, modifiedUtc), key, new Dictionary<string, Node>());
+				node.Children[parts[i]] = new Node(new FileEntry(parts[i], path, IsDirectory: false, size, modifiedUtc), key, new Dictionary<string, Node>());
 				return true;
 			}
-			if (!node.Children.TryGetValue(array[num], out Node value) || !value.Entry.IsDirectory)
+			if (!node.Children.TryGetValue(parts[i], out Node? child) || !child.Entry.IsDirectory)
 			{
-				value = (node.Children[array[num]] = NewDirectory(array[num], path, modifiedUtc));
+				child = (node.Children[parts[i]] = NewDirectory(parts[i], path, modifiedUtc));
 			}
-			node = value;
+			node = child;
 		}
 		return true;
 	}
 
 	private Node? Get(string path)
 	{
-		Node value = _root;
-		string[] array = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
-		foreach (string key in array)
+		Node node = _root;
+		foreach (string key in path.Split('/', StringSplitOptions.RemoveEmptyEntries))
 		{
-			if (!value.Children.TryGetValue(key, out value))
+			if (!node.Children.TryGetValue(key, out Node? next))
 			{
 				return null;
 			}
+			node = next;
 		}
-		return value;
+		return node;
 	}
 
 	public FileEntry? Find(string path)
@@ -65,8 +65,8 @@ public sealed class VirtualTree
 
 	public IReadOnlyList<FileEntry> List(string path)
 	{
-		Node node = Get(path);
-		if ((object)node == null || !node.Entry.IsDirectory)
+		Node? node = Get(path);
+		if (node is null || !node.Entry.IsDirectory)
 		{
 			throw new DirectoryNotFoundException(L.F($"Složka {path} v archivu není."));
 		}

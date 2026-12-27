@@ -6,7 +6,6 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Threading;
@@ -88,11 +87,7 @@ public sealed partial class TabVm : ObservableObject, IDisposable
 	{
 		get
 		{
-			if (FileSystem.GetParent(Location.Path) == null)
-			{
-				return (object)Place.Owner != null;
-			}
-			return true;
+			return FileSystem.GetParent(Location.Path) != null || Place.Owner is not null;
 		}
 	}
 
@@ -105,24 +100,11 @@ public sealed partial class TabVm : ObservableObject, IDisposable
 		get
 		{
 			string fileName = Path.GetFileName(Location.Path.TrimEnd(new char[2] { '/', '\\' }));
-			string text;
-			if (!(fileName != ""))
+			if (fileName != "")
 			{
-				text = Place.OwnerItem;
-				if (text == null)
-				{
-					if (!(FileSystem is LocalFileSystem))
-					{
-						return FileSystem.DisplayName;
-					}
-					return Location.Path;
-				}
+				return fileName;
 			}
-			else
-			{
-				text = fileName;
-			}
-			return text;
+			return Place.OwnerItem ?? (FileSystem is LocalFileSystem ? Location.Path : FileSystem.DisplayName);
 		}
 	}
 
@@ -130,11 +112,7 @@ public sealed partial class TabVm : ObservableObject, IDisposable
 	{
 		get
 		{
-			if (Cursor < 0 || Cursor >= Rows.Length)
-			{
-				return null;
-			}
-			return Rows[Cursor];
+			return Cursor >= 0 && Cursor < Rows.Length ? Rows[Cursor] : null;
 		}
 	}
 
@@ -142,22 +120,11 @@ public sealed partial class TabVm : ObservableObject, IDisposable
 	{
 		get
 		{
-			if (Selected.Count <= 0)
+			if (Selected.Count > 0)
 			{
-				FileEntry current = Current;
-				if ((object)current == null)
-				{
-					return new List<FileEntry>();
-				}
-				int num = 1;
-				List<FileEntry> list = new List<FileEntry>(num);
-				CollectionsMarshal.SetCount(list, num);
-				Span<FileEntry> span = CollectionsMarshal.AsSpan(list);
-				int index = 0;
-				span[index] = current;
-				return list;
+				return Rows.Where((FileEntry r) => Selected.Contains(r.Name)).ToList();
 			}
-			return Rows.Where((FileEntry r) => Selected.Contains(r.Name)).ToList();
+			return Current is { } current ? [current] : [];
 		}
 	}
 
@@ -222,7 +189,7 @@ public sealed partial class TabVm : ObservableObject, IDisposable
 
 	public async Task UpAsync()
 	{
-		string parent = FileSystem.GetParent(Location.Path);
+		string? parent = FileSystem.GetParent(Location.Path);
 		if (parent != null)
 		{
 			await GoAsync(Location with
@@ -231,8 +198,8 @@ public sealed partial class TabVm : ObservableObject, IDisposable
 			}, Title);
 			return;
 		}
-		Place owner = Place.Owner;
-		if ((object)owner != null)
+		Place? owner = Place.Owner;
+		if (owner is not null)
 		{
 			await GoAsync(owner, Place.OwnerItem);
 		}
@@ -240,7 +207,7 @@ public sealed partial class TabVm : ObservableObject, IDisposable
 
 	public Task BackAsync()
 	{
-		if (!_back.TryPeek(out Place result))
+		if (!_back.TryPeek(out Place? result))
 		{
 			return Task.CompletedTask;
 		}
@@ -253,7 +220,7 @@ public sealed partial class TabVm : ObservableObject, IDisposable
 
 	public Task ForwardAsync()
 	{
-		if (!_forward.TryPeek(out Place result))
+		if (!_forward.TryPeek(out Place? result))
 		{
 			return Task.CompletedTask;
 		}
@@ -279,11 +246,11 @@ public sealed partial class TabVm : ObservableObject, IDisposable
 		try
 		{
 			bool showHidden = _state.Settings.ShowHidden;
-			var (array, array2, num) = await Task.Run(async () =>
+			var (all, sorted, elapsed) = await Task.Run(async () =>
 			{
 				Stopwatch clock = Stopwatch.StartNew();
-				FileEntry[] array3 = (await place.Location.FileSystem.ListAsync(place.Location.Path, ct)).Where((FileEntry e) => showHidden || !e.IsHidden).ToArray();
-				return (items: array3, SortItems(array3), ElapsedMilliseconds: clock.ElapsedMilliseconds);
+				FileEntry[] items = (await place.Location.FileSystem.ListAsync(place.Location.Path, ct)).Where((FileEntry e) => showHidden || !e.IsHidden).ToArray();
+				return (items, SortItems(items), clock.ElapsedMilliseconds);
 			}, ct);
 			if (ct.IsCancellationRequested)
 			{
@@ -291,12 +258,10 @@ public sealed partial class TabVm : ObservableObject, IDisposable
 			}
 			onSuccess?.Invoke();
 			Error = null;
-			FileEntry[] all = array;
-			FileEntry[] sorted = array2;
 			_all = all;
 			_sorted = sorted;
-			LoadTime = num;
-			_reloadTimer.Interval = TimeSpan.FromMilliseconds(Math.Max(300L, num * 5));
+			LoadTime = elapsed;
+			_reloadTimer.Interval = TimeSpan.FromMilliseconds(Math.Max(300L, elapsed * 5));
 			if (!sameFolder)
 			{
 				Place = place;
@@ -312,23 +277,23 @@ public sealed partial class TabVm : ObservableObject, IDisposable
 			}
 			else
 			{
-				Selected.IntersectWith(array.Select((FileEntry e) => e.Name));
+				Selected.IntersectWith(all.Select((FileEntry e) => e.Name));
 			}
 			ApplyFilter(select);
 			Watch();
-			OnPropertyChanged("CanBack");
-			OnPropertyChanged("CanForward");
-			OnPropertyChanged("HasParent");
-			LoadGitAsync(ct);
+			OnPropertyChanged(nameof(CanBack));
+			OnPropertyChanged(nameof(CanForward));
+			OnPropertyChanged(nameof(HasParent));
+			_ = LoadGitAsync(ct);
 		}
 		catch (OperationCanceledException)
 		{
 		}
-		catch (Exception ex2)
+		catch (Exception e)
 		{
 			if (!ct.IsCancellationRequested)
 			{
-				Error = place.Display + ": " + ex2.Message;
+				Error = place.Display + ": " + e.Message;
 			}
 		}
 		finally
@@ -342,17 +307,20 @@ public sealed partial class TabVm : ObservableObject, IDisposable
 
 	private async Task LoadGitAsync(CancellationToken ct)
 	{
-		if (!(FileSystem is LocalFileSystem))
+		if (FileSystem is not LocalFileSystem)
 		{
 			return;
 		}
 		try
 		{
-			GitSnapshot gitSnapshot = await Task.Run(() => GitClient.StatusAsync(Location.Path, ct), ct);
+			GitSnapshot? git = await Task.Run(() => GitClient.StatusAsync(Location.Path, ct), ct);
 			if (!ct.IsCancellationRequested)
 			{
-				Git = gitSnapshot;
-				GitText = ((gitSnapshot == null) ? "" : ("⎇ " + gitSnapshot.Branch + ((gitSnapshot.Ahead > 0) ? $" ↑{gitSnapshot.Ahead}" : "") + ((gitSnapshot.Behind > 0) ? $" ↓{gitSnapshot.Behind}" : "") + ((gitSnapshot.ChangedCount > 0) ? (" · " + Format.Count(gitSnapshot.ChangedCount, "změna", "změny", "změn")) : (" · " + L.T("beze změn")))));
+				Git = git;
+				GitText = git == null ? "" : "⎇ " + git.Branch
+					+ (git.Ahead > 0 ? $" ↑{git.Ahead}" : "")
+					+ (git.Behind > 0 ? $" ↓{git.Behind}" : "")
+					+ " · " + (git.ChangedCount > 0 ? Format.Count(git.ChangedCount, "změna", "změny", "změn") : L.T("beze změn"));
 				Repaint?.Invoke();
 			}
 		}
@@ -363,19 +331,18 @@ public sealed partial class TabVm : ObservableObject, IDisposable
 
 	private void Watch()
 	{
-		FileSystemWatcher watcher;
-		if (!(FileSystem is LocalFileSystem))
+		if (FileSystem is not LocalFileSystem)
 		{
 			_watcher?.Dispose();
 			_watcher = null;
 		}
-		else if (!(_watcher?.Path == Location.Path))
+		else if (_watcher?.Path != Location.Path)
 		{
 			_watcher?.Dispose();
 			_watcher = null;
 			try
 			{
-				watcher = new FileSystemWatcher(Location.Path)
+				FileSystemWatcher watcher = new FileSystemWatcher(Location.Path)
 				{
 					InternalBufferSize = 65536
 				};
@@ -387,7 +354,7 @@ public sealed partial class TabVm : ObservableObject, IDisposable
 				watcher.EnableRaisingEvents = true;
 				_watcher = watcher;
 			}
-			catch (Exception ex) when ((ex is IOException || ex is ArgumentException || ex is UnauthorizedAccessException) ? true : false)
+			catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException)
 			{
 			}
 		}
@@ -395,7 +362,7 @@ public sealed partial class TabVm : ObservableObject, IDisposable
 		{
 			Dispatcher.UIThread.Post(() =>
 			{
-				if (watcher == _watcher && !_reloadTimer.IsEnabled)
+				if (s == _watcher && !_reloadTimer.IsEnabled)
 				{
 					_reloadTimer.Start();
 				}
@@ -405,7 +372,7 @@ public sealed partial class TabVm : ObservableObject, IDisposable
 
 	private FileEntry[] SortItems(FileEntry[] items)
 	{
-		int direction = ((!Descending) ? 1 : (-1));
+		int direction = Descending ? -1 : 1;
 		SortColumn column = Sort;
 		(FileEntry Entry, byte[] Key)[] rows = new (FileEntry, byte[])[items.Length];
 		if (items.Length < 2000)
@@ -421,48 +388,30 @@ public sealed partial class TabVm : ObservableObject, IDisposable
 		}
 		Array.Sort(rows, ((FileEntry Entry, byte[] Key) x, (FileEntry Entry, byte[] Key) y) =>
 		{
-			FileEntry item = x.Entry;
-			FileEntry item2 = y.Entry;
-			FileEntry fileEntry = item;
-			if (fileEntry.IsDirectory != item2.IsDirectory)
+			FileEntry a = x.Entry;
+			FileEntry b = y.Entry;
+			if (a.IsDirectory != b.IsDirectory)
 			{
-				if (!fileEntry.IsDirectory)
-				{
-					return 1;
-				}
-				return -1;
+				// Složky jsou nahoře i při obráceném řazení.
+				return a.IsDirectory ? -1 : 1;
 			}
-			int num;
-			switch (column)
+			int order = column switch
 			{
-			case SortColumn.Size:
-				num = fileEntry.Size.CompareTo(item2.Size);
-				break;
-			case SortColumn.Date:
-				num = fileEntry.ModifiedUtc.CompareTo(item2.ModifiedUtc);
-				break;
-			case SortColumn.Extension:
-				if (!fileEntry.IsDirectory)
-				{
-					num = string.Compare(Path.GetExtension(fileEntry.Name), Path.GetExtension(item2.Name), StringComparison.OrdinalIgnoreCase);
-					break;
-				}
-				goto default;
-			default:
-				num = 0;
-				break;
-			}
-			int num2 = num;
-			if (num2 == 0)
+				SortColumn.Size => a.Size.CompareTo(b.Size),
+				SortColumn.Date => a.ModifiedUtc.CompareTo(b.ModifiedUtc),
+				SortColumn.Extension when !a.IsDirectory => string.Compare(Path.GetExtension(a.Name), Path.GetExtension(b.Name), StringComparison.OrdinalIgnoreCase),
+				_ => 0
+			};
+			if (order == 0)
 			{
-				num2 = ((ReadOnlySpan<byte>)x.Key.AsSpan()).SequenceCompareTo((ReadOnlySpan<byte>)y.Key);
+				order = x.Key.AsSpan().SequenceCompareTo(y.Key);
 			}
-			return direction * ((num2 != 0) ? num2 : string.CompareOrdinal(fileEntry.Name, item2.Name));
+			return direction * (order != 0 ? order : string.CompareOrdinal(a.Name, b.Name));
 		});
 		return Array.ConvertAll(rows, ((FileEntry Entry, byte[] Key) r) => r.Entry);
-		void AddKey(int num)
+		void AddKey(int index)
 		{
-			rows[num] = (Entry: items[num], Key: Names.GetSortKey(items[num].Name, CompareOptions.IgnoreCase | CompareOptions.NumericOrdering).KeyData);
+			rows[index] = (items[index], Names.GetSortKey(items[index].Name, NameOptions).KeyData);
 		}
 	}
 
@@ -471,7 +420,7 @@ public sealed partial class TabVm : ObservableObject, IDisposable
 		Descending = Sort == column && !Descending;
 		Sort = column;
 		FileEntry[] all = _all;
-		string select = Current?.Name;
+		string? select = Current?.Name;
 		FileEntry[] sorted = await Task.Run(() => SortItems(all));
 		if (all == _all)
 		{
@@ -485,10 +434,10 @@ public sealed partial class TabVm : ObservableObject, IDisposable
 		Rows = ((Filter == "") ? _sorted : _sorted.Where((FileEntry r) => r.Name.Contains(Filter, StringComparison.OrdinalIgnoreCase)).ToArray());
 		if (select != null)
 		{
-			int num = Array.FindIndex(Rows, (FileEntry r) => r.Name == select);
-			if (num >= 0)
+			int index = Array.FindIndex(Rows, (FileEntry r) => r.Name == select);
+			if (index >= 0)
 			{
-				Cursor = num;
+				Cursor = index;
 			}
 		}
 		Cursor = Math.Clamp(Cursor, 0, Math.Max(0, Rows.Length - 1));
@@ -511,8 +460,8 @@ public sealed partial class TabVm : ObservableObject, IDisposable
 	{
 		if (Selected.Count > 0)
 		{
-			List<FileEntry> list = Rows.Where((FileEntry r) => Selected.Contains(r.Name)).ToList();
-			Status = L.F($"Vybráno {list.Count:#,0} z {Rows.Length:#,0} · {Format.Size(list.Sum((FileEntry r) => r.Size))}");
+			List<FileEntry> selected = Rows.Where((FileEntry r) => Selected.Contains(r.Name)).ToList();
+			Status = L.F($"Vybráno {selected.Count:#,0} z {Rows.Length:#,0} · {Format.Size(selected.Sum((FileEntry r) => r.Size))}");
 			return;
 		}
 		Status = Format.Items(Rows.Length) + " · " + Format.Size(Rows.Sum((FileEntry r) => r.Size)) + ((Filter == "") ? "" : (" " + L.F($"(z celkem {_all.Length:#,0})"))) + L.F($" · načteno za {LoadTime:#,0} ms");

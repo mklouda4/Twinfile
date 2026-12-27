@@ -72,7 +72,7 @@ public sealed class TarFileSystem(string archivePath) : IFileSystem, IAsyncDispo
 			{
 				while (true)
 				{
-					TarEntry tarEntry = await reader.GetNextEntryAsync(copyData: false, ct);
+					TarEntry? tarEntry = await reader.GetNextEntryAsync(copyData: false, ct);
 					if (tarEntry == null)
 					{
 						break;
@@ -108,7 +108,7 @@ public sealed class TarFileSystem(string archivePath) : IFileSystem, IAsyncDispo
 		{
 			while (true)
 			{
-				TarEntry tarEntry = await reader.GetNextEntryAsync(copyData: false, ct);
+				TarEntry? tarEntry = await reader.GetNextEntryAsync(copyData: false, ct);
 				if (tarEntry == null)
 				{
 					break;

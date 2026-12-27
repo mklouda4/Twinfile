@@ -34,7 +34,7 @@ public partial class MainWindow
 
 	private async Task OpenTerminalAsync(string? directory = null)
 	{
-		TabVm tab = _active.Vm.Tab;
+		TabVm? tab = _active.Vm.Tab;
 		directory ??= tab.Location.Path;
 		switch (tab.FileSystem)
 		{

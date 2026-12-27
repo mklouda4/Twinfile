@@ -104,7 +104,7 @@ public sealed class ZipFileSystem(string archivePath) : IFileSystem, IAsyncDispo
 	{
 		if (_batch != null)
 		{
-			VirtualTree tree = _tree;
+			VirtualTree? tree = _tree;
 			if (tree != null)
 			{
 				return tree;
@@ -264,20 +264,15 @@ public sealed class ZipFileSystem(string archivePath) : IFileSystem, IAsyncDispo
 		{
 			string entryName = path.TrimStart('/');
 			zip.GetEntry(entryName)?.Delete();
-			FileEntry fileEntry = _tree?.Find(path);
-			if ((object)fileEntry != null && !fileEntry.IsDirectory)
+			if (_tree is { } tree && tree.Find(path) is { IsDirectory: false })
 			{
-				zip.GetEntry(_tree.GetKey(path))?.Delete();
+				zip.GetEntry(tree.GetKey(path))?.Delete();
 			}
 			ZipArchiveEntry entry = zip.CreateEntry(entryName);
-			if (modifiedUtc.HasValue)
+			// Jiné roky ZIP uložit neumí.
+			if (modifiedUtc is { Year: >= 1980 and <= 2107 } modified)
 			{
-				DateTime valueOrDefault = modifiedUtc.GetValueOrDefault();
-				int year = valueOrDefault.Year;
-				if (year >= 1980 && year <= 2107)
-				{
-					entry.LastWriteTime = new DateTimeOffset(valueOrDefault, TimeSpan.Zero).ToLocalTime();
-				}
+				entry.LastWriteTime = new DateTimeOffset(modified, TimeSpan.Zero).ToLocalTime();
 			}
 			try
 			{
@@ -296,7 +291,7 @@ public sealed class ZipFileSystem(string archivePath) : IFileSystem, IAsyncDispo
 	{
 		return EditAsync((ZipArchive zip) =>
 		{
-			if ((object)BuildTree(zip).Find(path) == null)
+			if (BuildTree(zip).Find(path) is null)
 			{
 				zip.CreateEntry(path.Trim('/') + "/");
 			}
@@ -320,23 +315,21 @@ public sealed class ZipFileSystem(string archivePath) : IFileSystem, IAsyncDispo
 	{
 		return EditAsync(async (ZipArchive zip) =>
 		{
-			if ((object)BuildTree(zip).Find(newPath) != null)
+			if (BuildTree(zip).Find(newPath) is not null)
 			{
 				throw new IOException(L.F($"{newPath} už existuje."));
 			}
 			string oldPrefix = entry.Path.Trim('/');
 			foreach (ZipArchiveEntry e in Matching(zip, entry))
 			{
-				string text = Normalize(e.FullName);
-				int length = oldPrefix.Length;
-				string text2 = text.Substring(length, text.Length - length);
-				bool flag = e.FullName.EndsWith('/') || e.FullName.EndsWith('\\');
-				ZipArchiveEntry zipArchiveEntry = zip.CreateEntry(newPath.Trim('/') + text2 + (flag ? "/" : ""));
-				zipArchiveEntry.LastWriteTime = e.LastWriteTime;
-				if (!flag)
+				string rest = Normalize(e.FullName)[oldPrefix.Length..];
+				bool isDirectory = e.FullName.EndsWith('/') || e.FullName.EndsWith('\\');
+				ZipArchiveEntry renamed = zip.CreateEntry(newPath.Trim('/') + rest + (isDirectory ? "/" : ""));
+				renamed.LastWriteTime = e.LastWriteTime;
+				if (!isDirectory)
 				{
 					await using Stream source = e.Open();
-					await using Stream target = zipArchiveEntry.Open();
+					await using Stream target = renamed.Open();
 					await source.CopyToAsync(target, ct);
 				}
 				e.Delete();
@@ -363,7 +356,7 @@ public sealed class ZipFileSystem(string archivePath) : IFileSystem, IAsyncDispo
 
 	private async Task EditAsync(Func<ZipArchive, Task> edit, CancellationToken ct)
 	{
-		Batch batch = _batch;
+		Batch? batch = _batch;
 		if (batch != null)
 		{
 			await edit(batch.Archive);

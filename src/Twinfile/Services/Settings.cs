@@ -76,7 +76,7 @@ public sealed class Settings
 	public string? EditorFor(string fileName)
 	{
 		string extension = Path.GetExtension(fileName).TrimStart('.');
-		string text = EditorRules.FirstOrDefault((EditorRule r) => r.Extensions.Split(new char[3] { ' ', ',', ';' }, StringSplitOptions.RemoveEmptyEntries).Any((string e) => e.TrimStart('*').TrimStart('.').Equals(extension, StringComparison.OrdinalIgnoreCase)))?.Program ?? Editor;
+		string? text = EditorRules.FirstOrDefault((EditorRule r) => r.Extensions.Split(new char[3] { ' ', ',', ';' }, StringSplitOptions.RemoveEmptyEntries).Any((string e) => e.TrimStart('*').TrimStart('.').Equals(extension, StringComparison.OrdinalIgnoreCase)))?.Program ?? Editor;
 		if (!string.IsNullOrWhiteSpace(text))
 		{
 			return text;

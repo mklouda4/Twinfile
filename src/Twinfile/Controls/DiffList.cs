@@ -60,11 +60,11 @@ public sealed class DiffList : RowCanvas
 	{
 		DiffRow diffRow = Rows[index];
 		double half = r.Width / 2.0;
-		bool flag = diffRow.Kind == DiffKind.Changed;
+		bool changed = diffRow.Kind == DiffKind.Changed;
 		int? leftNumber = diffRow.LeftNumber;
 		string? left = diffRow.Left;
 		IBrush? back;
-		if (flag)
+		if (changed)
 		{
 			back = Colors.ChangedBack;
 		}
@@ -77,7 +77,7 @@ public sealed class DiffList : RowCanvas
 		int? rightNumber = diffRow.RightNumber;
 		string? right = diffRow.Right;
 		IBrush? back2;
-		if (flag)
+		if (changed)
 		{
 			back2 = Colors.ChangedBack;
 		}
@@ -116,7 +116,7 @@ public sealed class DiffList : RowCanvas
 	protected override void OnKeyDown(KeyEventArgs e)
 	{
 		base.OnKeyDown(e);
-		double? num = e.Key switch
+		double? target = e.Key switch
 		{
 			Key.Down => (double?)(Scroll + RowHeight), 
 			Key.Up => Scroll - RowHeight, 
@@ -126,10 +126,9 @@ public sealed class DiffList : RowCanvas
 			Key.End => double.MaxValue, 
 			_ => null, 
 		};
-		if (num.HasValue)
+		if (target is { } scroll)
 		{
-			double valueOrDefault = num.GetValueOrDefault();
-			Scroll = valueOrDefault;
+			Scroll = scroll;
 			e.Handled = true;
 		}
 	}

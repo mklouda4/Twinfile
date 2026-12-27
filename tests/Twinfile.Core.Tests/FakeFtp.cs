@@ -23,7 +23,7 @@ internal sealed class FakeFtp : IDisposable
     private int _connections;
 
     /// <summary>Datová spojení předloží jiný certifikát, jako když je převezme útočník.</summary>
-    public volatile bool SwapDataCertificate;
+    public bool SwapDataCertificate { get; set; }
 
     public ConcurrentDictionary<string, (byte[] Content, DateTime Time)> Files { get; } = new();
 
@@ -43,7 +43,7 @@ internal sealed class FakeFtp : IDisposable
     public bool RenameRefusesExisting { get; init; }
 
     /// <summary>Přenos skončí v půlce a server ohlásí chybu.</summary>
-    public volatile bool BreakTransfers;
+    public bool BreakTransfers { get; set; }
 
     public int Port => ((IPEndPoint)_listener.LocalEndpoint).Port;
 

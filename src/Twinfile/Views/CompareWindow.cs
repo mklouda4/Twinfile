@@ -72,15 +72,14 @@ public partial class CompareWindow : Window, IServerWindow
 		Recursive.IsChecked = state.Settings.CompareRecursive;
 		ByContent.IsChecked = state.Settings.CompareByContent;
 		IgnoreTime.IsChecked = state.Settings.CompareIgnoreTime;
-		CheckBox[] array = new CheckBox[4] { OnlySelected, Recursive, ByContent, IgnoreTime };
-		for (int i = 0; i < array.Length; i++)
+		foreach (CheckBox box in new[] { OnlySelected, Recursive, ByContent, IgnoreTime })
 		{
-			array[i].IsCheckedChanged += async (object? _, RoutedEventArgs _) =>
+			box.IsCheckedChanged += async (object? _, RoutedEventArgs _) =>
 			{
 				await CompareAsync();
 			};
 		}
-		(Control, string)[] array2 = new (Control, string)[13]
+		foreach ((Control element, string id) in new (Control, string)[]
 		{
 			(ToRight, "toRight"),
 			(ToLeft, "toLeft"),
@@ -95,10 +94,8 @@ public partial class CompareWindow : Window, IServerWindow
 			(ShowSame, "showSame"),
 			(ShowDifferent, "showDifferent"),
 			(ShowSingle, "showSingle")
-		};
-		for (int i = 0; i < array2.Length; i++)
+		})
 		{
-			var (element, id) = array2[i];
 			ToolTip.SetTip(element, state.Shortcuts.Tip(id));
 		}
 		AddHandler(InputElement.KeyDownEvent, OnShortcut, RoutingStrategies.Tunnel);
@@ -110,10 +107,9 @@ public partial class CompareWindow : Window, IServerWindow
 		{
 			await CompareAsync();
 		};
-		array = new CheckBox[3] { ShowSame, ShowDifferent, ShowSingle };
-		for (int i = 0; i < array.Length; i++)
+		foreach (CheckBox box in new[] { ShowSame, ShowDifferent, ShowSingle })
 		{
-			array[i].IsCheckedChanged += (object? _, RoutedEventArgs _) =>
+			box.IsCheckedChanged += (object? _, RoutedEventArgs _) =>
 			{
 				ApplyFilter();
 			};
@@ -140,10 +136,8 @@ public partial class CompareWindow : Window, IServerWindow
 		};
 		ShowDiff.Click += async (object? _, RoutedEventArgs _) =>
 		{
-			IReadOnlyList<CompareRow> targets = List.Targets;
-			if (targets != null && targets.Count >= 1)
+			if (List.Targets is [var row, ..])
 			{
-				CompareRow row = targets[0];
 				await OpenDiffAsync(row);
 			}
 		};
@@ -221,131 +215,71 @@ public partial class CompareWindow : Window, IServerWindow
 		catch (OperationCanceledException)
 		{
 		}
-		catch (Exception ex2)
+		catch (Exception ex)
 		{
-			Summary.Text = L.T("Porovnání selhalo: ") + ex2.Message;
+			Summary.Text = L.T("Porovnání selhalo: ") + ex.Message;
 		}
 	}
 
 	private async void OnShortcut(object? sender, KeyEventArgs e)
 	{
-		string text = _state.Shortcuts.Find(ShortcutScope.Compare, e.Key, e.KeyModifiers);
-		if (text == null)
+		string? command = _state.Shortcuts.Find(ShortcutScope.Compare, e.Key, e.KeyModifiers);
+		if (command == null)
 		{
 			return;
 		}
-		bool flag = !List.IsFocused && e.KeyModifiers == KeyModifiers.None;
-		if (flag)
-		{
-			Key key = e.Key;
-			bool flag2 = ((key < Key.F1 || key > Key.F24) ? true : false);
-			flag = flag2;
-		}
-		if (flag)
+		// Mimo seznam mají samotné klávesy svůj běžný význam, třeba mezerník na tlačítku.
+		if (!List.IsFocused && e.KeyModifiers == KeyModifiers.None && e.Key is < Key.F1 or > Key.F24)
 		{
 			return;
 		}
 		e.Handled = true;
-		if (text == null)
+		switch (command)
 		{
-			return;
-		}
-		switch (text.Length)
-		{
-		case 4:
-			switch (text[0])
+		case "toRight":
+			List.SetAction(SyncAction.CopyToRight);
+			break;
+		case "toLeft":
+			List.SetAction(SyncAction.CopyToLeft);
+			break;
+		case "skip":
+			List.SetAction(SyncAction.None);
+			break;
+		case "deleteLeft":
+			List.SetAction(SyncAction.DeleteLeft);
+			break;
+		case "deleteRight":
+			List.SetAction(SyncAction.DeleteRight);
+			break;
+		case "diff":
+			if (List.Targets is [var row, ..])
 			{
-			case 's':
-				if (text == "skip")
-				{
-					List.SetAction(SyncAction.None);
-				}
-				break;
-			case 'd':
-				if (text == "diff")
-				{
-					IReadOnlyList<CompareRow> targets = List.Targets;
-					if (targets != null && targets.Count >= 1)
-					{
-						CompareRow row = targets[0];
-						await OpenDiffAsync(row);
-					}
-				}
-				break;
+				await OpenDiffAsync(row);
 			}
 			break;
-		case 10:
-			switch (text[0])
-			{
-			case 'd':
-				if (text == "deleteLeft")
-				{
-					List.SetAction(SyncAction.DeleteLeft);
-				}
-				break;
-			case 'i':
-				if (text == "ignoreTime")
-				{
-					Flip(IgnoreTime);
-				}
-				break;
-			case 's':
-				if (text == "showSingle")
-				{
-					Flip(ShowSingle);
-				}
-				break;
-			}
-			break;
-		case 7:
-			if (text == "toRight")
-			{
-				List.SetAction(SyncAction.CopyToRight);
-			}
-			break;
-		case 6:
-			if (text == "toLeft")
-			{
-				List.SetAction(SyncAction.CopyToLeft);
-			}
-			break;
-		case 11:
-			if (text == "deleteRight")
-			{
-				List.SetAction(SyncAction.DeleteRight);
-			}
-			break;
-		case 3:
-			if (text == "run" && RunButton.IsEnabled)
+		case "run":
+			if (RunButton.IsEnabled)
 			{
 				await RunAsync();
 			}
 			break;
-		case 5:
-			if (text == "again")
-			{
-				await CompareAsync();
-			}
+		case "again":
+			await CompareAsync();
 			break;
-		case 9:
-			if (text == "byContent")
-			{
-				Flip(ByContent);
-			}
+		case "byContent":
+			Flip(ByContent);
 			break;
-		case 8:
-			if (text == "showSame")
-			{
-				Flip(ShowSame);
-			}
+		case "ignoreTime":
+			Flip(IgnoreTime);
 			break;
-		case 13:
-			if (text == "showDifferent")
-			{
-				Flip(ShowDifferent);
-			}
+		case "showSame":
+			Flip(ShowSame);
 			break;
-		case 12:
+		case "showDifferent":
+			Flip(ShowDifferent);
+			break;
+		case "showSingle":
+			Flip(ShowSingle);
 			break;
 		}
 		static void Flip(CheckBox box)
@@ -383,19 +317,18 @@ public partial class CompareWindow : Window, IServerWindow
 
 	private void UpdateSummary()
 	{
-		List<(CompareItem Item, SyncAction Action)> plan;
+		List<(CompareItem Item, SyncAction Action)> plan = Plan();
 		if (RunButton.IsEnabled || _all.Count != 0)
 		{
-			plan = Plan();
-			int num = N(SyncAction.DeleteLeft) + N(SyncAction.DeleteRight);
-			int num2 = Enumerable.Count(_all, (CompareRow r) => r.Item.State == CompareState.Same);
-			Summary.Text = L.F($"Doprava {N(SyncAction.CopyToRight)} · doleva {N(SyncAction.CopyToLeft)}") + ((num > 0) ? L.F($" · smazat {num}") : "") + L.F($" · stejných {num2}");
+			int deleted = N(SyncAction.DeleteLeft) + N(SyncAction.DeleteRight);
+			int same = _all.Count((CompareRow r) => r.Item.State == CompareState.Same);
+			Summary.Text = L.F($"Doprava {N(SyncAction.CopyToRight)} · doleva {N(SyncAction.CopyToLeft)}") + (deleted > 0 ? L.F($" · smazat {deleted}") : "") + L.F($" · stejných {same}");
 			RunButton.IsEnabled = plan.Count > 0;
 			RunButton.Content = ((plan.Count == 0) ? L.T("Není co provést") : L.F($"Provést ({plan.Count:#,0})"));
 		}
 		int N(SyncAction a)
 		{
-			return Enumerable.Count(plan, ((CompareItem Item, SyncAction Action) p) => p.Action == a);
+			return plan.Count(((CompareItem Item, SyncAction Action) p) => p.Action == a);
 		}
 	}
 
@@ -404,15 +337,15 @@ public partial class CompareWindow : Window, IServerWindow
 		try
 		{
 			CompareItem item = row.Item;
-			if ((object)item == null || item.IsDirectory)
+			if (item is null || item.IsDirectory)
 			{
 				return;
 			}
-			FileEntry left = item.Left;
-			if ((object)left != null)
+			FileEntry? left = item.Left;
+			if (left is not null)
 			{
-				FileEntry right = item.Right;
-				if ((object)right != null)
+				FileEntry? right = item.Right;
+				if (right is not null)
 				{
 					await DiffWindow.OpenAsync(this, _state, _left.FileSystem, left, _right.FileSystem, right);
 				}
@@ -431,49 +364,21 @@ public partial class CompareWindow : Window, IServerWindow
 		{
 			return;
 		}
-		(IFileSystem, bool)[] array = new (IFileSystem, bool)[2]
+		bool changesRight = plan.Any(p => p.Action is SyncAction.CopyToRight or SyncAction.DeleteRight);
+		bool changesLeft = plan.Any(p => p.Action is SyncAction.CopyToLeft or SyncAction.DeleteLeft);
+		foreach ((IFileSystem fileSystem, bool changes) in new[] { (_right.FileSystem, changesRight), (_left.FileSystem, changesLeft) })
 		{
-			(_right.FileSystem, plan.Any(((CompareItem Item, SyncAction Action) p) =>
-			{
-				SyncAction item = p.Action;
-				return (item == SyncAction.CopyToRight || item == SyncAction.DeleteRight) ? true : false;
-			})),
-			(_left.FileSystem, plan.Any(((CompareItem Item, SyncAction Action) p) =>
-			{
-				SyncAction item = p.Action;
-				return (uint)(item - 2) <= 1u;
-			}))
-		};
-		for (int num = 0; num < array.Length; num++)
-		{
-			(IFileSystem, bool) tuple = array[num];
-			var (fileSystem, _) = tuple;
-			if (tuple.Item2 && !fileSystem.CanWrite)
+			if (changes && !fileSystem.CanWrite)
 			{
 				await Dialogs.MessageAsync(this, L.T("Jen pro čtení"), L.F($"Do {fileSystem.DisplayName} nejde zapisovat."));
 				return;
 			}
 		}
-		int num2 = Enumerable.Count(plan, ((CompareItem Item, SyncAction Action) p) =>
-		{
-			SyncAction item = p.Action;
-			if ((uint)(item - 1) <= 1u)
-			{
-				var (compareItem, _) = p;
-				if ((object)compareItem != null && (object)compareItem.Left != null)
-				{
-					return (object)compareItem.Right != null;
-				}
-				return false;
-			}
-			return false;
-		});
-		int num3 = Enumerable.Count(plan, ((CompareItem Item, SyncAction Action) p) =>
-		{
-			SyncAction item = p.Action;
-			return (uint)(item - 3) <= 1u;
-		});
-		string text = L.F(FormattableStringFactory.Create("Provést {0}?", Format.Count(plan.Count, "akci", "akce", "akcí"))) + ((num2 > 0) ? L.F($"\nPřepíše se {Format.Files(num2)}.") : "") + ((num3 > 0) ? L.F($"\nSmaže se {Format.Items(num3)}.") : "");
+		int overwritten = plan.Count(p => p.Action is SyncAction.CopyToRight or SyncAction.CopyToLeft && p.Item is { Left: not null, Right: not null });
+		int deleted = plan.Count(p => p.Action is SyncAction.DeleteLeft or SyncAction.DeleteRight);
+		string text = L.F($"Provést {Format.Count(plan.Count, "akci", "akce", "akcí")}?")
+			+ (overwritten > 0 ? L.F($"\nPřepíše se {Format.Files(overwritten)}.") : "")
+			+ (deleted > 0 ? L.F($"\nSmaže se {Format.Items(deleted)}.") : "");
 		if (!(await Dialogs.ConfirmAsync(this, L.T("Synchronizovat"), text, L.T("Provést"))))
 		{
 			return;
@@ -481,8 +386,8 @@ public partial class CompareWindow : Window, IServerWindow
 		RunButton.IsEnabled = false;
 		try
 		{
-			OperationResult operationResult = await _jobs.RunAsync(L.T("Synchronizuji složky"), (JobVm job) => SyncRunner.RunAsync(_left, _right, plan, job, job.Token), _left.FileSystem, _right.FileSystem);
-			if ((object)operationResult != null)
+			OperationResult? operationResult = await _jobs.RunAsync(L.T("Synchronizuji složky"), (JobVm job) => SyncRunner.RunAsync(_left, _right, plan, job, job.Token), _left.FileSystem, _right.FileSystem);
+			if (operationResult is not null)
 			{
 				IReadOnlyList<OperationError> errors = operationResult.Errors;
 				if (errors != null && errors.Count > 0)

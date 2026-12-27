@@ -22,4 +22,8 @@
     <ProjectReference Include="..\..\src\Twinfile.Core\Twinfile.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="..\Twinfile.Web.Tests\FakeS3.cs" Link="FakeS3.cs" />
+  </ItemGroup>
+
 </Project>

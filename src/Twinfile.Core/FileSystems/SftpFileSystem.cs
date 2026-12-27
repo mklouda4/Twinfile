@@ -171,10 +171,9 @@ public sealed class SftpFileSystem : IFileSystem, IAsyncDisposable
 			}
 			await Task.Run(() =>
 			{
-				if (modifiedUtc.HasValue)
+				if (modifiedUtc is { } modified)
 				{
-					DateTime valueOrDefault = modifiedUtc.GetValueOrDefault();
-					_client.SetLastWriteTimeUtc(temp, valueOrDefault);
+					_client.SetLastWriteTimeUtc(temp, modified);
 				}
 				try
 				{
@@ -246,7 +245,7 @@ public sealed class SftpFileSystem : IFileSystem, IAsyncDisposable
 	public async Task RenameAsync(FileEntry entry, string newPath, CancellationToken ct = default(CancellationToken))
 	{
 		await EnsureConnectedAsync(ct);
-		if ((object)(await FindAsync(newPath, ct)) != null)
+		if ((await FindAsync(newPath, ct)) is not null)
 		{
 			throw new IOException(L.F($"{newPath} už existuje."));
 		}

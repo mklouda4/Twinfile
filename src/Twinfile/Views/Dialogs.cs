@@ -179,7 +179,7 @@ public static class Dialogs
 				(Control)all
 			}
 		});
-		StackPanel buttons = (StackPanel)((StackPanel)window.Content).Children[1];
+		StackPanel buttons = (StackPanel)((StackPanel)window.Content!).Children[1];
 		Add(L.T("Přepsat"), ConflictChoice.Overwrite);
 		Add(L.T("Jen starší"), ConflictChoice.OverwriteOlder);
 		Add(L.T("Přeskočit"), ConflictChoice.Skip, isDefault: true);
@@ -330,9 +330,9 @@ public static class Dialogs
 		ConnectionProfile item = new ConnectionProfile
 		{
 			Kind = (ConnectionKind)kind.SelectedIndex,
-			Name = (string.IsNullOrWhiteSpace(name.Text) ? address.Text : name.Text),
-			Address = address.Text.Trim(),
-			Port = int.Parse(port.Text),
+			Name = (string.IsNullOrWhiteSpace(name.Text) ? address.Text! : name.Text),
+			Address = address.Text!.Trim(),
+			Port = int.Parse(port.Text!),
 			User = (user.Text ?? ""),
 			PrivateKeyPath = (string.IsNullOrWhiteSpace(key.Text) ? null : key.Text.Trim()),
 			Region = (region.Text ?? "us-east-1")

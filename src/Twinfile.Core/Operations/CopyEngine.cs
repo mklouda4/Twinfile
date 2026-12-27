@@ -45,11 +45,10 @@ public sealed class CopyEngine(Func<FileEntry, FileEntry, CancellationToken, Tas
 		Dictionary<IFileSystem, IWriteBatch> batches = new Dictionary<IFileSystem, IWriteBatch>();
 		try
 		{
-			foreach (IFileSystem item2 in systems)
+			foreach (IFileSystem fs in systems)
 			{
 				Dictionary<IFileSystem, IWriteBatch> dictionary = batches;
-				IFileSystem key = item2;
-				dictionary.Add(key, await item2.BeginBatchAsync(ct));
+				dictionary.Add(fs, await fs.BeginBatchAsync(ct));
 			}
 			List<Step> deleteLater = new List<Step>();
 			List<Step> directories = new List<Step>();
@@ -60,36 +59,27 @@ public sealed class CopyEngine(Func<FileEntry, FileEntry, CancellationToken, Tas
 				ct.ThrowIfCancellationRequested();
 				try
 				{
-					IFileSystem key = item.TargetDirectory.FileSystem;
-					CheckName(key, item.TargetName);
-					string target = key.Combine(item.TargetDirectory.Path, item.TargetName);
-					if (item.Source.FileSystem != key)
+					IFileSystem to = item.TargetDirectory.FileSystem;
+					CheckName(to, item.TargetName);
+					string target = to.Combine(item.TargetDirectory.Path, item.TargetName);
+					if (item.Source.FileSystem == to)
 					{
-						goto IL_05ec;
+						if (to.NameComparer.Equals(item.Entry.Path, target))
+						{
+							throw new IOException(L.T("Zdroj a cíl jsou stejné."));
+						}
+						if (item.Entry.IsDirectory && IsInside(to, item.Entry.Path, target))
+						{
+							throw new IOException(L.T("Složku nejde zkopírovat do sebe samé."));
+						}
+						if (move && CanRename(item, target) && await to.FindAsync(target, ct) is null)
+						{
+							await to.RenameAsync(item.Entry, target, ct);
+							filesDone++;
+							continue;
+						}
 					}
-					if (key.NameComparer.Equals(item.Entry.Path, target))
-					{
-						throw new IOException(L.T("Zdroj a cíl jsou stejné."));
-					}
-					if (item.Entry.IsDirectory && IsInside(key, item.Entry.Path, target))
-					{
-						throw new IOException(L.T("Složku nejde zkopírovat do sebe samé."));
-					}
-					bool flag = move && CanRename(item, target);
-					if (flag)
-					{
-						flag = (object)(await key.FindAsync(target, ct)) == null;
-					}
-					if (!flag)
-					{
-						goto IL_05ec;
-					}
-					await key.RenameAsync(item.Entry, target, ct);
-					int num = filesDone;
-					filesDone = num + 1;
-					continue;
-					IL_05ec:
-					await PlanAsync(item.Source.FileSystem, item.Entry, key, target, directories, files, errors, failedSources, ct);
+					await PlanAsync(item.Source.FileSystem, item.Entry, to, target, directories, files, errors, failedSources, ct);
 				}
 				catch (Exception ex) when (IsExpected(ex, ct))
 				{
@@ -107,16 +97,16 @@ public sealed class CopyEngine(Func<FileEntry, FileEntry, CancellationToken, Tas
 				ct.ThrowIfCancellationRequested();
 				try
 				{
-					FileEntry fileEntry = await d.To.FindAsync(d.TargetPath, ct);
-					if ((object)fileEntry != null && !fileEntry.IsDirectory)
+					FileEntry? fileEntry = await d.To.FindAsync(d.TargetPath, ct);
+					if (fileEntry is not null && !fileEntry.IsDirectory)
 					{
 						throw new IOException(L.T("V cíli je soubor se stejným jménem."));
 					}
-					if ((object)fileEntry != null && await IsSamePlaceAsync(d, fileEntry))
+					if (fileEntry is not null && await IsSamePlaceAsync(d, fileEntry))
 					{
 						throw new IOException(L.T("Zdroj a cíl jsou stejné."));
 					}
-					if ((object)fileEntry == null)
+					if (fileEntry is null)
 					{
 						await d.To.CreateDirectoryAsync(d.TargetPath, ct);
 					}
@@ -154,9 +144,9 @@ public sealed class CopyEngine(Func<FileEntry, FileEntry, CancellationToken, Tas
 				}
 			}
 			HashSet<IFileSystem> sources = (move ? items.Select((CopyItem i) => i.Source.FileSystem).ToHashSet() : new HashSet<IFileSystem>());
-			foreach (IFileSystem item3 in targets.Where((IFileSystem t) => !sources.Contains(t)))
+			foreach (IFileSystem target in targets.Where((IFileSystem t) => !sources.Contains(t)))
 			{
-				await batches[item3].CommitAsync(ct);
+				await batches[target].CommitAsync(ct);
 			}
 			if (move)
 			{
@@ -202,9 +192,9 @@ public sealed class CopyEngine(Func<FileEntry, FileEntry, CancellationToken, Tas
 					}
 				}
 			}
-			foreach (IFileSystem item4 in systems.Where(sources.Contains))
+			foreach (IFileSystem source in systems.Where(sources.Contains))
 			{
-				await batches[item4].CommitAsync(ct);
+				await batches[source].CommitAsync(ct);
 			}
 			Report("", force: true);
 			async Task CopyFileAsync(Step f, CancellationToken token)
@@ -430,30 +420,30 @@ public sealed class CopyEngine(Func<FileEntry, FileEntry, CancellationToken, Tas
 			return;
 		}
 		directories.Add(new Step(from, entry, to, target));
-		IReadOnlyList<FileEntry> readOnlyList;
+		IReadOnlyList<FileEntry> entries;
 		try
 		{
-			readOnlyList = await from.ListAsync(entry.Path, ct);
+			entries = await from.ListAsync(entry.Path, ct);
 		}
-		catch (Exception ex) when (IsExpected(ex, ct))
+		catch (Exception e) when (IsExpected(e, ct))
 		{
-			errors.Add(new OperationError(entry.Path, ex.Message));
+			errors.Add(new OperationError(entry.Path, e.Message));
 			failed.Add(entry.Path);
 			return;
 		}
-		foreach (FileEntry item in readOnlyList)
+		foreach (FileEntry child in entries)
 		{
 			try
 			{
-				CheckName(to, item.Name);
+				CheckName(to, child.Name);
 			}
-			catch (IOException ex2)
+			catch (IOException ex)
 			{
-				errors.Add(new OperationError(item.Path, ex2.Message));
-				failed.Add(item.Path);
+				errors.Add(new OperationError(child.Path, ex.Message));
+				failed.Add(child.Path);
 				continue;
 			}
-			await PlanAsync(from, item, to, to.Combine(target, item.Name), directories, files, errors, failed, ct);
+			await PlanAsync(from, child, to, to.Combine(target, child.Name), directories, files, errors, failed, ct);
 		}
 	}
 
@@ -489,8 +479,7 @@ public sealed class CopyEngine(Func<FileEntry, FileEntry, CancellationToken, Tas
 
 	public static void CheckName(IFileSystem target, string name)
 	{
-		bool flag = (((name != null && name.Length == 0) || name == "." || name == "..") ? true : false);
-		if (flag || name.Contains('/') || (target is LocalFileSystem && name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) || (target is LocalFileSystem && OperatingSystem.IsWindows() && (name.EndsWith('.') || name.EndsWith(' '))))
+		if (name is "" or "." or ".." || name.Contains('/') || (target is LocalFileSystem && name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) || (target is LocalFileSystem && OperatingSystem.IsWindows() && (name.EndsWith('.') || name.EndsWith(' '))))
 		{
 			throw new IOException(L.F($"Jméno „{name}“ v cíli nejde použít."));
 		}
@@ -498,7 +487,7 @@ public sealed class CopyEngine(Func<FileEntry, FileEntry, CancellationToken, Tas
 
 	internal static bool IsInside(IFileSystem fs, string directory, string path)
 	{
-		for (string parent = fs.GetParent(path); parent != null; parent = fs.GetParent(parent))
+		for (string? parent = fs.GetParent(path); parent != null; parent = fs.GetParent(parent))
 		{
 			if (fs.NameComparer.Equals(parent, directory))
 			{
@@ -514,38 +503,22 @@ public sealed class CopyEngine(Func<FileEntry, FileEntry, CancellationToken, Tas
 
 	public static async Task<string> FreeNameAsync(IFileSystem fs, string path, CancellationToken ct)
 	{
-		string parent = fs.GetParent(path);
-		string text = path;
-		int num = path.LastIndexOfAny(new char[2]
+		string parent = fs.GetParent(path)!;
+		string name = path[(path.LastIndexOfAny(['/', fs is LocalFileSystem ? Path.DirectorySeparatorChar : '/']) + 1)..];
+		string extension = Path.GetExtension(name);
+		string stem = name[..^extension.Length];
+		for (int i = 2; ; i++)
 		{
-			'/',
-			(fs is LocalFileSystem) ? Path.DirectorySeparatorChar : '/'
-		}) + 1;
-		string text2 = text.Substring(num, text.Length - num);
-		string extension = Path.GetExtension(text2);
-		text = text2;
-		num = extension.Length;
-		string stem = text.Substring(0, text.Length - num);
-		int i = 2;
-		string candidate;
-		while (true)
-		{
-			candidate = fs.Combine(parent, $"{stem} ({i}){extension}");
-			if ((object)(await fs.FindAsync(candidate, ct)) == null)
+			string candidate = fs.Combine(parent, $"{stem} ({i}){extension}");
+			if (await fs.FindAsync(candidate, ct) is null)
 			{
-				break;
+				return candidate;
 			}
-			i++;
 		}
-		return candidate;
 	}
 
 	public static bool IsExpected(Exception e, CancellationToken ct)
 	{
-		if (!(e is OperationCanceledException))
-		{
-			return !ct.IsCancellationRequested;
-		}
-		return false;
+		return e is not OperationCanceledException && !ct.IsCancellationRequested;
 	}
 }

@@ -124,10 +124,9 @@ public sealed class FileList : RowCanvas
 		void Add(string color, string extensions)
 		{
 			IImmutableBrush value = new SolidColorBrush(Color.Parse(color)).ToImmutable();
-			string[] array = extensions.Split(' ');
-			foreach (string text in array)
+			foreach (string extension in extensions.Split(' '))
 			{
-				map["." + text] = value;
+				map["." + extension] = value;
 			}
 		}
 	}
@@ -149,49 +148,39 @@ public sealed class FileList : RowCanvas
 	private (double Extension, double Size, double Date, double Git) Columns()
 	{
 		double width = Bounds.Width;
-		double num = ((_tab?.Git == null) ? 0.0 : GitWidth);
-		double num2 = width - 8.0;
-		double num3 = ((width > 380.0) ? (num2 - DateWidth) : num2);
-		double num4 = num3 - SizeWidth;
-		double num5 = ((width > 520.0) ? (num4 - ExtensionWidth) : num4);
-		return (Extension: num5, Size: num4, Date: num3, Git: num5 - num);
+		double right = width - 8.0;
+		double date = width > 380.0 ? right - DateWidth : right;
+		double size = date - SizeWidth;
+		double extension = width > 520.0 ? size - ExtensionWidth : size;
+		return (extension, size, date, extension - (_tab?.Git == null ? 0.0 : GitWidth));
 	}
 
 	protected override void DrawHeader(DrawingContext g, Rect r)
 	{
-		(double, double, double, double) tuple = Columns();
+		var columns = Columns();
 		g.FillRectangle(Colors.Alternate, r);
 		g.DrawLine(new Pen(Colors.Line), r.BottomLeft, r.BottomRight);
-		Head(L.T("Jméno"), 32.0, tuple.Item4, SortColumn.Name);
-		Head(L.T("Typ"), tuple.Item1, tuple.Item2, SortColumn.Extension);
-		Head(L.T("Velikost"), tuple.Item2, tuple.Item3, SortColumn.Size, alignRight: true);
-		Head(L.T("Změněno"), tuple.Item3 + 8.0, Bounds.Width, SortColumn.Date);
+		Head(L.T("Jméno"), 32.0, columns.Git, SortColumn.Name);
+		Head(L.T("Typ"), columns.Extension, columns.Size, SortColumn.Extension);
+		Head(L.T("Velikost"), columns.Size, columns.Date, SortColumn.Size, alignRight: true);
+		Head(L.T("Změněno"), columns.Date + 8.0, Bounds.Width, SortColumn.Date);
 		void Head(string text, double x, double right, SortColumn column, bool alignRight = false)
 		{
 			if (!(right - x < 8.0))
 			{
-				TabVm? tab = _tab;
-				string text2;
-				if (tab == null || tab.Sort != column)
-				{
-					text2 = "";
-				}
-				else
-				{
-					text2 = (_tab.Descending ? " ↓" : " ↑");
-				}
-				Text(g, text + text2, new Rect(x, r.Y, right - x - 8.0, r.Height), Colors.Muted, alignRight, mono: false, bold: false, 12.0);
+				string arrow = _tab?.Sort != column ? "" : _tab.Descending ? " ↓" : " ↑";
+				Text(g, text + arrow, new Rect(x, r.Y, right - x - 8.0, r.Height), Colors.Muted, alignRight, mono: false, bold: false, 12.0);
 			}
 		}
 	}
 
 	protected override void DrawRow(DrawingContext g, int index, Rect r)
 	{
-		TabVm tab = _tab;
-		FileEntry fileEntry = tab.Rows[index];
-		bool flag = tab.Selected.Contains(fileEntry.Name);
-		(double, double, double, double) tuple = Columns();
-		if (flag)
+		TabVm tab = _tab!;
+		FileEntry entry = tab.Rows[index];
+		bool selected = tab.Selected.Contains(entry.Name);
+		var columns = Columns();
+		if (selected)
 		{
 			g.FillRectangle(Colors.Selection, r);
 		}
@@ -205,73 +194,52 @@ public sealed class FileList : RowCanvas
 		}
 		using (g.PushTransform(Matrix.CreateTranslation(9.0, r.Y + (r.Height - 16.0) / 2.0)))
 		{
-			IBrush brush = (fileEntry.IsDirectory ? Colors.Folder : (TypeColors.GetValueOrDefault(Path.GetExtension(fileEntry.Name)) ?? Colors.Muted));
-			using (g.PushOpacity(fileEntry.IsHidden ? 0.45 : 1.0))
+			IBrush brush = (entry.IsDirectory ? Colors.Folder : (TypeColors.GetValueOrDefault(Path.GetExtension(entry.Name)) ?? Colors.Muted));
+			using (g.PushOpacity(entry.IsHidden ? 0.45 : 1.0))
 			{
-				g.DrawGeometry(fileEntry.IsDirectory ? brush : null, new Pen(brush, 1.4), fileEntry.IsDirectory ? FolderShape : FileShape);
+				g.DrawGeometry(entry.IsDirectory ? brush : null, new Pen(brush, 1.4), entry.IsDirectory ? FolderShape : FileShape);
 			}
 		}
-		double num = 32.0;
-		TagColor? tagColor = tab.TagOf(fileEntry);
-		if (tagColor.HasValue)
+		double x = 32.0;
+		if (tab.TagOf(entry) is { } tag)
 		{
-			TagColor valueOrDefault = tagColor.GetValueOrDefault();
-			g.DrawEllipse(TagBrush(valueOrDefault), null, new Point(num + 5.0, r.Center.Y), 4.5, 4.5);
-			num += 15.0;
+			g.DrawEllipse(TagBrush(tag), null, new Point(x + 5.0, r.Center.Y), 4.5, 4.5);
+			x += 15.0;
 		}
-		IBrush brush2;
-		if (flag && !SelectionFollowsCursor)
+		bool marked = selected && !SelectionFollowsCursor;
+		IBrush nameBrush = marked ? Colors.Marked : entry.IsHidden ? Colors.Muted : Colors.Ink;
+		Text(g, entry.Name, new Rect(x, r.Y, columns.Git - x - 6.0, r.Height), nameBrush, right: false, mono: false, marked);
+		GitState state = tab.Git?.For(entry.Path, entry.IsDirectory) ?? GitState.None;
+		if (state != GitState.None)
 		{
-			brush2 = Colors.Marked;
+			(string mark, IBrush markBrush) = state switch
+			{
+				GitState.Untracked => ("?", Colors.Muted),
+				GitState.Added => ("A", Colors.Added),
+				GitState.Renamed => ("R", Colors.Added),
+				GitState.Deleted => ("D", Colors.Removed),
+				GitState.Conflicted => ("!", Colors.Removed),
+				_ => (entry.IsDirectory ? "•" : "M", Colors.Changed)
+			};
+			Text(g, mark, new Rect(columns.Git, r.Y, GitWidth, r.Height), markBrush, right: false, mono: false, bold: true);
 		}
-		else
+		if (columns.Size - columns.Extension > 8.0 && !entry.IsDirectory)
 		{
-			brush2 = (fileEntry.IsHidden ? Colors.Muted : Colors.Ink);
+			Text(g, Path.GetExtension(entry.Name).TrimStart('.'), new Rect(columns.Extension, r.Y, ExtensionWidth - 8.0, r.Height), Colors.Muted);
 		}
-		Text(g, fileEntry.Name, new Rect(num, r.Y, tuple.Item4 - num - 6.0, r.Height), brush2, right: false, mono: false, flag && !SelectionFollowsCursor);
-		(string, IBrush) tuple2;
-		string text;
-		IBrush brush3;
-		switch (tab.Git?.For(fileEntry.Path, fileEntry.IsDirectory) ?? GitState.None)
+		Text(g, entry.IsDirectory ? "" : Format.Size(entry.Size), new Rect(columns.Size, r.Y, SizeWidth - 8.0, r.Height), Colors.Muted, right: true);
+		if (Bounds.Width - columns.Date > 20.0)
 		{
-		case GitState.Untracked:
-			tuple2 = ("?", Colors.Muted);
-			goto IL_03a7;
-		case GitState.Added:
-			tuple2 = ("A", Colors.Added);
-			goto IL_03a7;
-		case GitState.Renamed:
-			tuple2 = ("R", Colors.Added);
-			goto IL_03a7;
-		case GitState.Deleted:
-			tuple2 = ("D", Colors.Removed);
-			goto IL_03a7;
-		case GitState.Conflicted:
-			tuple2 = ("!", Colors.Removed);
-			goto IL_03a7;
-		default:
-			tuple2 = (fileEntry.IsDirectory ? "•" : "M", Colors.Changed);
-			goto IL_03a7;
-		case GitState.None:
-			break;
-			IL_03a7:
-			(text, brush3) = tuple2;
-			Text(g, text, new Rect(tuple.Item4, r.Y, GitWidth, r.Height), brush3, right: false, mono: false, bold: true);
-			break;
-		}
-		if (tuple.Item2 - tuple.Item1 > 8.0 && !fileEntry.IsDirectory)
-		{
-			Text(g, Path.GetExtension(fileEntry.Name).TrimStart('.'), new Rect(tuple.Item1, r.Y, ExtensionWidth - 8.0, r.Height), Colors.Muted);
-		}
-		Text(g, fileEntry.IsDirectory ? "" : Format.Size(fileEntry.Size), new Rect(tuple.Item2, r.Y, SizeWidth - 8.0, r.Height), Colors.Muted, right: true);
-		if (Bounds.Width - tuple.Item3 > 20.0)
-		{
-			Text(g, Format.Date(fileEntry.ModifiedUtc), new Rect(tuple.Item3 + 8.0, r.Y, DateWidth - 8.0, r.Height), Colors.Muted);
+			Text(g, Format.Date(entry.ModifiedUtc), new Rect(columns.Date + 8.0, r.Y, DateWidth - 8.0, r.Height), Colors.Muted);
 		}
 	}
 
 	private void SelectRange(int from, int to, bool keep)
 	{
+		if (_tab == null)
+		{
+			return;
+		}
 		if (!keep)
 		{
 			_tab.Selected.Clear();
@@ -284,22 +252,23 @@ public sealed class FileList : RowCanvas
 
 	public void MoveTo(int row)
 	{
-		int anchor = (CursorRow = row);
-		_anchor = anchor;
+		CursorRow = row;
+		_anchor = row;
 		if (SelectionFollowsCursor)
 		{
 			SelectRange(row, row, keep: false);
 		}
-		_tab.SelectionChanged();
+		_tab?.SelectionChanged();
 		ShowCursor();
 	}
 
 	private void Toggle(int i)
 	{
-		string name = _tab.Rows[i].Name;
-		if (!_tab.Selected.Remove(name))
+		TabVm tab = _tab!;
+		string name = tab.Rows[i].Name;
+		if (!tab.Selected.Remove(name))
 		{
-			_tab.Selected.Add(name);
+			tab.Selected.Add(name);
 		}
 	}
 
@@ -311,16 +280,16 @@ public sealed class FileList : RowCanvas
 		{
 			return;
 		}
-		PointerPoint currentPoint = e.GetCurrentPoint(this);
-		if (currentPoint.Position.Y < HeaderHeight)
+		PointerPoint point = e.GetCurrentPoint(this);
+		if (point.Position.Y < HeaderHeight)
 		{
-			(double, double, double, double) tuple = Columns();
-			double x = currentPoint.Position.X;
-			SortRequested?.Invoke((x >= tuple.Item3) ? SortColumn.Date : ((x >= tuple.Item2) ? SortColumn.Size : ((x >= tuple.Item1) ? SortColumn.Extension : SortColumn.Name)));
+			var columns = Columns();
+			double x = point.Position.X;
+			SortRequested?.Invoke(x >= columns.Date ? SortColumn.Date : x >= columns.Size ? SortColumn.Size : x >= columns.Extension ? SortColumn.Extension : SortColumn.Name);
 			return;
 		}
-		int num = RowAt(currentPoint.Position);
-		if (num < 0)
+		int row = RowAt(point.Position);
+		if (row < 0)
 		{
 			if (SelectionFollowsCursor)
 			{
@@ -329,48 +298,48 @@ public sealed class FileList : RowCanvas
 			}
 			return;
 		}
-		SystemMenuRequested = currentPoint.Properties.IsRightButtonPressed && e.KeyModifiers.HasFlag(KeyModifiers.Shift);
-		bool flag = e.KeyModifiers.HasFlag(KeyModifiers.Shift) && !SystemMenuRequested;
-		bool flag2 = e.KeyModifiers.HasFlag(KeyModifiers.Control);
-		bool flag3 = _tab.Selected.Contains(_tab.Rows[num].Name);
+		SystemMenuRequested = point.Properties.IsRightButtonPressed && e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+		bool shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift) && !SystemMenuRequested;
+		bool control = e.KeyModifiers.HasFlag(KeyModifiers.Control);
+		bool wasSelected = _tab.Selected.Contains(_tab.Rows[row].Name);
 		_clearOnRelease = false;
-		if (flag)
+		if (shift)
 		{
-			SelectRange(_anchor, num, flag2);
+			SelectRange(_anchor, row, control);
 		}
-		else if (flag2)
+		else if (control)
 		{
-			Toggle(num);
-			_anchor = num;
+			Toggle(row);
+			_anchor = row;
 		}
 		else
 		{
-			_anchor = num;
-			if (flag3)
+			_anchor = row;
+			if (wasSelected)
 			{
-				_clearOnRelease = currentPoint.Properties.IsLeftButtonPressed;
+				_clearOnRelease = point.Properties.IsLeftButtonPressed;
 			}
 			else
 			{
 				_tab.Selected.Clear();
 				if (SelectionFollowsCursor)
 				{
-					_tab.Selected.Add(_tab.Rows[num].Name);
+					_tab.Selected.Add(_tab.Rows[row].Name);
 				}
 			}
 		}
-		CursorRow = num;
+		CursorRow = row;
 		_tab.SelectionChanged();
 		ShowCursor();
-		if (currentPoint.Properties.IsLeftButtonPressed)
+		if (point.Properties.IsLeftButtonPressed)
 		{
-			if (e.ClickCount == 2 && !flag && !flag2)
+			if (e.ClickCount == 2 && !shift && !control)
 			{
-				Opened?.Invoke(_tab.Rows[num]);
+				Opened?.Invoke(_tab.Rows[row]);
 				return;
 			}
 			_press = e;
-			_pressPoint = currentPoint.Position;
+			_pressPoint = point.Position;
 		}
 	}
 
@@ -380,7 +349,7 @@ public sealed class FileList : RowCanvas
 		if (_press != null)
 		{
 			Point point = e.GetPosition(this) - _pressPoint;
-			if (!(Math.Abs(point.X) + Math.Abs(point.Y) < 8.0))
+			if (Math.Abs(point.X) + Math.Abs(point.Y) >= 8.0)
 			{
 				PointerPressedEventArgs press = _press;
 				_press = null;
@@ -402,8 +371,8 @@ public sealed class FileList : RowCanvas
 		_tab.Selected.Clear();
 		if (SelectionFollowsCursor)
 		{
-			FileEntry current = _tab.Current;
-			if ((object)current != null)
+			FileEntry? current = _tab.Current;
+			if (current is not null)
 			{
 				_tab.Selected.Add(current.Name);
 			}
@@ -418,44 +387,33 @@ public sealed class FileList : RowCanvas
 		{
 			return;
 		}
-		bool flag = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
-		KeyModifiers keyModifiers = e.KeyModifiers;
-		bool flag2 = ((keyModifiers == KeyModifiers.None || keyModifiers == KeyModifiers.Shift) ? true : false);
-		bool flag3 = flag2;
-		if (flag3)
+		bool shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+		bool plain = e.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift;
+		if (plain && Moved(e.Key) is { } row)
 		{
-			int? num = Moved(e.Key);
-			if (num.HasValue)
+			if (!shift)
 			{
-				int valueOrDefault = num.GetValueOrDefault();
-				if (flag)
+				_anchor = row;
+				if (SelectionFollowsCursor && Count > 0)
 				{
-					if (SelectionFollowsCursor)
-					{
-						SelectRange(_anchor, valueOrDefault, keep: false);
-					}
-					else
-					{
-						SelectRange(CursorRow, valueOrDefault, keep: true);
-					}
+					SelectRange(row, row, keep: false);
 				}
-				else
-				{
-					_anchor = valueOrDefault;
-					if (SelectionFollowsCursor && Count > 0)
-					{
-						SelectRange(valueOrDefault, valueOrDefault, keep: false);
-					}
-				}
-				CursorRow = valueOrDefault;
-				goto IL_0188;
 			}
+			else if (SelectionFollowsCursor)
+			{
+				SelectRange(_anchor, row, keep: false);
+			}
+			else
+			{
+				SelectRange(CursorRow, row, keep: true);
+			}
+			CursorRow = row;
 		}
-		if (((e.Key == Key.Space) & flag3) && QuickSearchActive)
+		else if (e.Key == Key.Space && plain && QuickSearchActive)
 		{
 			return;
 		}
-		if (((e.Key == Key.Insert) & flag3) || (e.Key == Key.Space && (flag3 || e.KeyModifiers == KeyModifiers.Control)))
+		else if ((e.Key == Key.Insert && plain) || (e.Key == Key.Space && (plain || e.KeyModifiers == KeyModifiers.Control)))
 		{
 			if (Count == 0)
 			{
@@ -482,8 +440,6 @@ public sealed class FileList : RowCanvas
 				Toggle(i);
 			}
 		}
-		goto IL_0188;
-		IL_0188:
 		e.Handled = true;
 		_tab.SelectionChanged();
 		ShowCursor();
@@ -492,7 +448,7 @@ public sealed class FileList : RowCanvas
 	protected override void OnTextInput(TextInputEventArgs e)
 	{
 		base.OnTextInput(e);
-		if (!string.IsNullOrEmpty(e.Text) && !char.IsControl(e.Text[0]) && !(e.Text == "*") && (!(e.Text == " ") || QuickSearchActive))
+		if (!string.IsNullOrEmpty(e.Text) && !char.IsControl(e.Text[0]) && e.Text != "*" && (e.Text != " " || QuickSearchActive))
 		{
 			Typed?.Invoke(e.Text);
 			e.Handled = true;
@@ -501,11 +457,7 @@ public sealed class FileList : RowCanvas
 
 	public FileEntry? FolderAt(Point p)
 	{
-		int num = RowAt(p);
-		if (num < 0 || !_tab.Rows[num].IsDirectory)
-		{
-			return null;
-		}
-		return _tab.Rows[num];
+		int row = RowAt(p);
+		return row >= 0 && _tab?.Rows[row] is { IsDirectory: true } folder ? folder : null;
 	}
 }

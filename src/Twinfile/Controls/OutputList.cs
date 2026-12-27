@@ -51,13 +51,13 @@ public sealed class OutputList : RowCanvas
 
 	public void Append(IEnumerable<(string, OutputKind)> lines)
 	{
-		bool flag = Scroll >= (double)Count * RowHeight - ViewHeight - RowHeight;
+		bool atEnd = Scroll >= (double)Count * RowHeight - ViewHeight - RowHeight;
 		_rows.AddRange(lines);
 		if (_rows.Count > 50000)
 		{
 			_rows.RemoveRange(0, _rows.Count - 50000);
 		}
-		if (flag)
+		if (atEnd)
 		{
 			CursorRow = (_anchor = Math.Max(0, Count - 1));
 			ShowCursor();
@@ -155,7 +155,7 @@ public sealed class OutputList : RowCanvas
 			int count = Math.Min(_anchor, CursorRow);
 			string text = string.Join(Environment.NewLine, from r in _rows.Skip(count).Take(Math.Abs(_anchor - CursorRow) + 1)
 				select r.Text);
-			IClipboard clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+			IClipboard? clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
 			if (clipboard != null)
 			{
 				await clipboard.SetTextAsync(text);

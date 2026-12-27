@@ -27,10 +27,9 @@ public sealed class TagStore(string path)
 	{
 		foreach (string path in paths)
 		{
-			if (color.HasValue)
+			if (color is { } tag)
 			{
-				TagColor valueOrDefault = color.GetValueOrDefault();
-				_tags[Key(fs, path)] = valueOrDefault;
+				_tags[Key(fs, path)] = tag;
 			}
 			else
 			{

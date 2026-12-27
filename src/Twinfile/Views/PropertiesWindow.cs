@@ -35,27 +35,17 @@ public sealed class PropertiesWindow : Window
 			Margin = new Thickness(20.0),
 			RowSpacing = 8.0
 		};
-		if (entries != null && entries.Count == 1)
+		if (entries.Count == 1)
 		{
-			FileEntry fileEntry = entries[0];
-			Row(L.T("Jméno"), Value(fileEntry.Name));
-			string name = L.T("Typ");
-			object text2;
-			if (!fileEntry.IsDirectory)
+			FileEntry entry = entries[0];
+			string extension = Path.GetExtension(entry.Name).TrimStart('.').ToUpperInvariant();
+			Row(L.T("Jméno"), Value(entry.Name));
+			Row(L.T("Typ"), Value(entry.IsDirectory ? L.T("Složka") : extension != "" ? extension : L.T("Soubor")));
+			Row(L.T("Cesta"), Value(entry.Path));
+			string changed = Format.Date(entry.ModifiedUtc);
+			if (changed != "")
 			{
-				string text = Path.GetExtension(fileEntry.Name).TrimStart('.').ToUpperInvariant();
-				text2 = ((text != null && text.Length > 0) ? text : L.T("Soubor"));
-			}
-			else
-			{
-				text2 = L.T("Složka");
-			}
-			Row(name, Value((string)text2));
-			Row(L.T("Cesta"), Value(fileEntry.Path));
-			string text3 = Format.Date(fileEntry.ModifiedUtc);
-			if (text3 != null && text3.Length > 0)
-			{
-				Row(L.T("Změněno"), Value(text3));
+				Row(L.T("Změněno"), Value(changed));
 			}
 		}
 		else
@@ -71,13 +61,13 @@ public sealed class PropertiesWindow : Window
 				Close();
 			}
 		};
-		void Row(string text4, Control value)
+		void Row(string name, Control value)
 		{
 			int count = grid.RowDefinitions.Count;
 			grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
 			TextBlock textBlock = new TextBlock
 			{
-				Text = text4,
+				Text = name,
 				Classes = { "muted" }
 			};
 			Grid.SetRow(textBlock, count);
@@ -86,11 +76,11 @@ public sealed class PropertiesWindow : Window
 			grid.Children.Add(textBlock);
 			grid.Children.Add(value);
 		}
-		static Control Value(string text4)
+		static Control Value(string text)
 		{
 			return new SelectableTextBlock
 			{
-				Text = text4,
+				Text = text,
 				TextWrapping = TextWrapping.Wrap
 			};
 		}
@@ -111,8 +101,7 @@ public sealed class PropertiesWindow : Window
 		Stack<FileEntry> pending = new Stack<FileEntry>(entries);
 		try
 		{
-			FileEntry result;
-			while (pending.TryPop(out result))
+			while (pending.TryPop(out FileEntry? result))
 			{
 				if (!result.IsDirectory)
 				{

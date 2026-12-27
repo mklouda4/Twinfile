@@ -45,7 +45,7 @@ public sealed class PackedFileSystem(string archivePath) : IFileSystem, IAsyncDi
 
 	private async Task<VirtualTree> TreeAsync(CancellationToken ct)
 	{
-		VirtualTree virtualTree = _tree;
+		VirtualTree? virtualTree = _tree;
 		if (virtualTree == null)
 		{
 			virtualTree = (_tree = await Task.Run(() =>
