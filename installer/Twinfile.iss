@@ -74,7 +74,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
 Type: filesandordirs; Name: "{app}\web\wwwroot"; Check: HasWeb
 
 [Files]
-Source: "{#Output}\Twinfile.exe"; DestDir: "{app}"; Flags: ignoreversion; Components: main
+Source: "{#Output}\Twinfile.exe"; DestDir: "{app}"; Flags: ignoreversion; Components: main; BeforeInstall: WaitForTwinfile
 Source: "{#Output}\web\*"; DestDir: "{app}\web"; Flags: ignoreversion recursesubdirs; Components: web
 Source: "{#Output}\web.ps1"; DestDir: "{app}"; Flags: ignoreversion; Components: web
 Source: "{#Output}\Twinfile Web.cmd"; DestDir: "{app}"; Flags: ignoreversion; Components: web
@@ -192,6 +192,19 @@ begin
   Result := True;
   while Result and IsRunning(Path) do
     Result := SuppressibleMsgBox(Text, mbError, MB_OKCANCEL, IDCANCEL) = IDOK;
+end;
+
+{ Běžný Twinfile v tu chvíli už Windows zavřely. Spuštěný jako správce zavřít nejde, na to musí uživatel. }
+procedure WaitForTwinfile;
+var
+  Path: String;
+  I: Integer;
+begin
+  Path := ExpandConstant('{app}\Twinfile.exe');
+  for I := 1 to 20 do
+    if IsRunning(Path) then
+      Sleep(250);
+  WaitForClose(Path, CustomMessage('CloseTwinfile'));
 end;
 
 function InitializeUninstall: Boolean;
