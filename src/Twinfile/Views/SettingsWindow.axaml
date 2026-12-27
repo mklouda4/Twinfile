@@ -129,7 +129,7 @@
             <StackPanel x:Name="Rules" Spacing="6" />
             <Button x:Name="AddRule" Content="{s:T 'Přidat příponu'}" />
             <TextBlock Text="{s:T 'Příkazová řádka'}" FontWeight="DemiBold" Margin="0,14,0,0" />
-            <CheckBox x:Name="CommandLineBox" Content="{s:T 'Zobrazit v rozložení Commander'}" />
+            <CheckBox x:Name="CommandLineBox" Content="{s:T 'Zobrazit příkazovou řádku'}" />
             <TextBlock Text="{s:T 'Spouštět příkazy v'}" />
             <ComboBox x:Name="ShellBox" MinWidth="240" />
           </StackPanel>

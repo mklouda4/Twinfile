@@ -229,6 +229,7 @@ public partial class MainWindow : Window
 			_active.List.Focus();
 		};
 		CommandBar.TerminalRequested += NewTerminal;
+		CommandBar.ScriptsButton.Click += (_, _) => ShowScriptsMenu(_active);
 		CommandBar.Settings = state.Settings;
 		CommandBar.Directory = () =>
 		{
@@ -502,6 +503,7 @@ public partial class MainWindow : Window
 			(ContentButton, "compareFiles"),
 			(PackButton, "pack"),
 			(TerminalButton, "terminal"),
+			(CommandBar.ScriptsButton, "scripts"),
 			(ConnectButton, "connect"),
 			(Left.DisconnectButton, "disconnect"),
 			(Right.DisconnectButton, "disconnect"),
@@ -2174,13 +2176,7 @@ public partial class MainWindow : Window
 		contextMenu.Items.Add(new Separator());
 		if (CanUseWindowsShell(tab))
 		{
-			Add(contextMenu, L.T("Menu Windows…"), null, Do(() =>
-			{
-				Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-				{
-					ShowWindowsMenu(extended: false);
-				}, DispatcherPriority.Background);
-			}));
+			contextMenu.Items.Add(WindowsSubmenu(tab.Targets.Select((FileEntry t) => t.Path).ToList()));
 		}
 		Add(contextMenu, L.T("Vlastnosti"), _state.Shortcuts.Get("properties"), PropertiesAsync);
 		MenuItem Add(ItemsControl parent, string header, string? gesture, Func<Task> action)

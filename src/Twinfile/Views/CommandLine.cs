@@ -50,7 +50,7 @@ public partial class CommandLine : UserControl
 	public bool IsInputVisible
 	{
 		get => Input.IsVisible;
-		set => Input.IsVisible = Prompt.IsVisible = value;
+		set => Input.IsVisible = Prompt.IsVisible = ScriptsButton.IsVisible = value;
 	}
 
 	public ShellKind Kind

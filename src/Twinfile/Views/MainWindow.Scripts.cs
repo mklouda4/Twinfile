@@ -14,11 +14,13 @@ namespace Twinfile.App.Views;
 /// <summary>Nabídka vlastních skriptů a jejich spuštění v otevřené složce.</summary>
 public partial class MainWindow
 {
+	/// <summary>U příkazové řádky se nabídka otevře nad tlačítkem, bez ní uprostřed panelu.</summary>
 	private void ShowScriptsMenu(PanelView panel)
 	{
-		MenuFlyout menu = new MenuFlyout { Placement = PlacementMode.Center };
+		bool atButton = CommandBar.IsInputVisible;
+		MenuFlyout menu = new MenuFlyout { Placement = atButton ? PlacementMode.TopEdgeAlignedRight : PlacementMode.Center };
 		FillScripts(menu.Items, panel);
-		menu.ShowAt(panel.List);
+		menu.ShowAt(atButton ? CommandBar.ScriptsButton : panel.List);
 	}
 
 	private void FillScripts(IList menu, PanelView panel)
@@ -83,10 +85,10 @@ public partial class MainWindow
 		await CommandBar.RunScriptAsync(script, files, directory);
 	}
 
-	/// <summary>Výstup skriptu je vidět i tam, kde příkazová řádka není.</summary>
+	/// <summary>Výstup skriptu je vidět i s vypnutou příkazovou řádkou.</summary>
 	private void ShowCommandBar()
 	{
-		CommandBar.IsInputVisible = !IsExplorer && _state.Settings.ShowCommandLine;
+		CommandBar.IsInputVisible = _state.Settings.ShowCommandLine;
 		CommandBar.IsVisible = CommandBar.IsInputVisible || CommandBar.IsOutputVisible || CommandBar.IsRunning;
 	}
 }

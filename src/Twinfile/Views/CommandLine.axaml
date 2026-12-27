@@ -18,6 +18,13 @@
               Margin="6,0,0,0"
               IsVisible="False"
               Focusable="False" />
+      <Button x:Name="ScriptsButton"
+              Classes="flat icon"
+              DockPanel.Dock="Right"
+              Margin="6,0,0,0"
+              Focusable="False">
+        <Path Data="M5,2.5 H12 L15.5,6 V17.5 H5 Z M12,2.5 V6 H15.5 M8.5,9.5 L12.5,12 L8.5,14.5 Z" />
+      </Button>
       <TextBox x:Name="Input"
                FontFamily="Cascadia Mono, Consolas, DejaVu Sans Mono, monospace"
                AutomationProperties.Name="{s:T 'Příkazová řádka'}" />

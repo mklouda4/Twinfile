@@ -2,8 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
+using System.Threading;
+using System.Threading.Tasks;
 using Avalonia.Controls;
+using Twinfile.Core.Localization;
 
 namespace Twinfile.App.Services;
 
@@ -11,17 +15,19 @@ public static class WindowsShell
 {
 	private sealed class NativeMenu : IDisposable
 	{
-		private readonly TopLevel _owner;
+		private readonly TopLevel? _owner;
 
 		private readonly string _directory;
 
 		private readonly List<nint> _pidls = new List<nint>();
 
+		private readonly List<IShellFolder> _folders = new List<IShellFolder>();
+
 		private readonly nint _menu;
 
 		private readonly IContextMenu _shell;
 
-		public NativeMenu(TopLevel owner, IReadOnlyList<string> paths, bool extended)
+		public NativeMenu(TopLevel? owner, IReadOnlyList<string> paths, bool extended)
 		{
 			_owner = owner;
 			_directory = Path.GetDirectoryName(paths[0]) ?? paths[0];
@@ -36,6 +42,7 @@ public static class WindowsShell
 					Check(SHParseDisplayName(paths[i], IntPtr.Zero, out var pidl, 0u, out var _));
 					_pidls.Add(pidl);
 					Check(SHBindToParent(pidl, ref id, out IShellFolder folder, out array[i]));
+					_folders.Add(folder);
 					shellFolder ??= folder;
 				}
 				Guid id2 = typeof(IContextMenu).GUID;
@@ -54,7 +61,7 @@ public static class WindowsShell
 		{
 			nint window = Handle(_owner);
 			GetCursorPos(out var point);
-			Win32Properties.AddWndProcHookCallback(_owner, OnMessage);
+			Win32Properties.AddWndProcHookCallback(_owner!, OnMessage);
 			uint chosen;
 			try
 			{
@@ -63,7 +70,7 @@ public static class WindowsShell
 			}
 			finally
 			{
-				Win32Properties.RemoveWndProcHookCallback(_owner, OnMessage);
+				Win32Properties.RemoveWndProcHookCallback(_owner!, OnMessage);
 			}
 			if (chosen == 0)
 			{
@@ -75,6 +82,106 @@ public static class WindowsShell
 			}
 			Invoke((nint)(chosen - 1), point);
 			return false;
+		}
+
+		public List<ShellMenuItem> Read()
+		{
+			return Read(_menu, 0);
+		}
+
+		private List<ShellMenuItem> Read(nint menu, int depth)
+		{
+			List<ShellMenuItem> items = new List<ShellMenuItem>();
+			int count = GetMenuItemCount(menu);
+			for (int i = 0; i < count; i++)
+			{
+				(MenuItemInfo info, string text) = ItemAt(menu, i);
+				if ((info.Type & Separator) != 0)
+				{
+					items.Add(new ShellMenuItem("", "", false, false, null, []));
+				}
+				// Bez textu je jen položka, kterou si program kreslí sám. Ta je vidět v původním menu.
+				else if (text != "" && depth < MaxDepth)
+				{
+					List<ShellMenuItem> children = new List<ShellMenuItem>();
+					if (info.Submenu != IntPtr.Zero)
+					{
+						Fill(info.Submenu, i);
+						children = Read(info.Submenu, depth + 1);
+						if (children.Count == 0)
+						{
+							continue;
+						}
+					}
+					string verb = depth == 0 && info.Submenu == IntPtr.Zero && info.Id is >= FirstId and <= LastId ? Verb(info.Id - FirstId) : "";
+					items.Add(new ShellMenuItem(text, verb, (info.State & Disabled) == 0, (info.State & Checked) != 0, ReadIcon(info.Bitmap), children));
+				}
+			}
+			return items;
+		}
+
+		/// <summary>Spustí položku přečtenou z jiného menu nad stejnými soubory. Pořadí se mezitím mohlo změnit, proto se hledá podle textu.</summary>
+		/// <param name="path">Popisky od první úrovně, u stejných i kolikátá to je.</param>
+		public void Invoke(IReadOnlyList<(string Text, int Order)> path)
+		{
+			nint menu = _menu;
+			for (int level = 0; level < path.Count; level++)
+			{
+				int order = 0;
+				int index = Enumerable.Range(0, GetMenuItemCount(menu)).FirstOrDefault(i => ItemAt(menu, i).Text == path[level].Text && order++ == path[level].Order, -1);
+				if (index < 0)
+				{
+					break;
+				}
+				MenuItemInfo info = ItemAt(menu, index).Info;
+				if (level == path.Count - 1 && info.Submenu == IntPtr.Zero)
+				{
+					GetCursorPos(out var point);
+					Invoke((nint)(info.Id - FirstId), point);
+					return;
+				}
+				Fill(info.Submenu, index);
+				menu = info.Submenu;
+			}
+			throw new IOException(L.T("Tuhle položku už Windows nenabízí."));
+		}
+
+		/// <summary>Některé podnabídky program naplní, až když se otevírají.</summary>
+		private void Fill(nint submenu, int index)
+		{
+			bool handled = false;
+			OnMessage(IntPtr.Zero, InitMenuPopup, submenu, index, ref handled);
+		}
+
+		private static (MenuItemInfo Info, string Text) ItemAt(nint menu, int index)
+		{
+			const int length = 512;
+			nint buffer = Marshal.AllocHGlobal(length * 2);
+			try
+			{
+				Marshal.WriteInt16(buffer, 0);
+				// Stav, číslo, podnabídka, text, obrázek a typ.
+				MenuItemInfo info = new MenuItemInfo { Size = Marshal.SizeOf<MenuItemInfo>(), Mask = 0x1C7, Text = buffer, Length = length };
+				return GetMenuItemInfoW(menu, (uint)index, true, ref info) ? (info, Marshal.PtrToStringUni(buffer) ?? "") : (default, "");
+			}
+			finally
+			{
+				Marshal.FreeHGlobal(buffer);
+			}
+		}
+
+		/// <summary>Na vlákně, které hned skončí, se objekty musí uvolnit dřív než ono.</summary>
+		public void Release()
+		{
+			Dispose();
+			if (OperatingSystem.IsWindows())
+			{
+				Marshal.FinalReleaseComObject(_shell);
+				foreach (IShellFolder folder in _folders)
+				{
+					Marshal.ReleaseComObject(folder);
+				}
+			}
 		}
 
 		public void InvokeVerb(string verb)
@@ -181,6 +288,75 @@ public static class WindowsShell
 				Marshal.ThrowExceptionForHR(code);
 			}
 		}
+	}
+
+	private struct MenuItemInfo
+	{
+		public int Size;
+
+		public uint Mask;
+
+		public uint Type;
+
+		public uint State;
+
+		public uint Id;
+
+		public nint Submenu;
+
+		public nint CheckedBitmap;
+
+		public nint UncheckedBitmap;
+
+		public nint Data;
+
+		public nint Text;
+
+		public int Length;
+
+		public nint Bitmap;
+	}
+
+	private struct NativeBitmap
+	{
+		public int Type;
+
+		public int Width;
+
+		public int Height;
+
+		public int Stride;
+
+		public ushort Planes;
+
+		public ushort BitsPerPixel;
+
+		public nint Bits;
+	}
+
+	private struct BitmapHeader
+	{
+		public int Size;
+
+		public int Width;
+
+		public int Height;
+
+		public ushort Planes;
+
+		public ushort BitCount;
+
+		public uint Compression;
+
+		public uint ImageSize;
+
+		public int HorizontalResolution;
+
+		public int VerticalResolution;
+
+		public uint UsedColors;
+
+		public uint ImportantColors;
 	}
 
 	private struct LastInput
@@ -378,6 +554,16 @@ public static class WindowsShell
 
 	private const uint MenuChar = 0x120;
 
+	private const uint Separator = 0x800;
+
+	private const uint Disabled = 0x3;
+
+	private const uint Checked = 0x8;
+
+	private const int MaxDepth = 4;
+
+	private static volatile bool _menuLoaded;
+
 	public static void ShowProperties(TopLevel owner, IReadOnlyList<string> paths)
 	{
 		if (paths.Count == 1)
@@ -427,6 +613,84 @@ public static class WindowsShell
 		return nativeMenu.Show();
 	}
 
+	/// <summary>
+	/// Položky menu Windows. Ptá se všech programů, které do něj přispívají, a to může trvat i přes půl sekundy,
+	/// proto na vlastním vlákně.
+	/// </summary>
+	public static Task<IReadOnlyList<ShellMenuItem>> ReadMenuAsync(IReadOnlyList<string> paths)
+	{
+		TaskCompletionSource<IReadOnlyList<ShellMenuItem>> result = new TaskCompletionSource<IReadOnlyList<ShellMenuItem>>(TaskCreationOptions.RunContinuationsAsynchronously);
+		if (!OperatingSystem.IsWindows())
+		{
+			throw new PlatformNotSupportedException();
+		}
+		Thread thread = new Thread(() =>
+		{
+			try
+			{
+				// V prvním menu po spuštění chybí programy, které se nestihly načíst. Napodruhé už tam jsou.
+				if (!_menuLoaded)
+				{
+					ReadOnce();
+					_menuLoaded = true;
+				}
+				result.SetResult(ReadOnce());
+			}
+			catch (Exception ex)
+			{
+				result.TrySetException(ex);
+			}
+		})
+		{ IsBackground = true, Name = "Menu Windows" };
+		thread.SetApartmentState(ApartmentState.STA);
+		thread.Start();
+		return result.Task;
+
+		List<ShellMenuItem> ReadOnce()
+		{
+			NativeMenu menu = new NativeMenu(null, paths, extended: false);
+			try
+			{
+				return menu.Read();
+			}
+			finally
+			{
+				menu.Release();
+			}
+		}
+	}
+
+	public static void InvokeMenu(TopLevel owner, IReadOnlyList<string> paths, IReadOnlyList<(string Text, int Order)> item)
+	{
+		using NativeMenu nativeMenu = new NativeMenu(owner, paths, extended: false);
+		nativeMenu.Invoke(item);
+	}
+
+	private static ShellMenuIcon? ReadIcon(nint handle)
+	{
+		// Malá čísla a -1 nejsou obrázky, ale značky předdefinovaných ikon Windows.
+		if (handle is >= -1 and <= 11 || GetObjectW(handle, Marshal.SizeOf<NativeBitmap>(), out NativeBitmap bitmap) == 0 || bitmap.Width is <= 0 or > 256 || bitmap.Height is <= 0 or > 256)
+		{
+			return null;
+		}
+		byte[] pixels = new byte[bitmap.Width * bitmap.Height * 4];
+		// Záporná výška znamená řádky shora dolů.
+		BitmapHeader header = new BitmapHeader { Size = Marshal.SizeOf<BitmapHeader>(), Width = bitmap.Width, Height = -bitmap.Height, Planes = 1, BitCount = 32 };
+		nint screen = GetDC(IntPtr.Zero);
+		try
+		{
+			if (GetDIBits(screen, handle, 0u, (uint)bitmap.Height, pixels, ref header, 0u) == 0)
+			{
+				return null;
+			}
+		}
+		finally
+		{
+			ReleaseDC(IntPtr.Zero, screen);
+		}
+		return new ShellMenuIcon(pixels, bitmap.Width, bitmap.Height);
+	}
+
 	/// <summary>Jak dlouho se nikdo nedotkl klávesnice ani myši, a to v žádném programu.</summary>
 	public static TimeSpan IdleTime
 	{
@@ -437,9 +701,9 @@ public static class WindowsShell
 		}
 	}
 
-	private static nint Handle(TopLevel owner)
+	private static nint Handle(TopLevel? owner)
 	{
-		return owner.TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
+		return owner?.TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
 	}
 
 	[DllImport("shell32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
@@ -456,6 +720,24 @@ public static class WindowsShell
 
 	[DllImport("user32.dll")]
 	private static extern nint CreatePopupMenu();
+
+	[DllImport("user32.dll")]
+	private static extern int GetMenuItemCount(nint menu);
+
+	[DllImport("user32.dll", CharSet = CharSet.Unicode)]
+	private static extern bool GetMenuItemInfoW(nint menu, uint item, bool byPosition, ref MenuItemInfo info);
+
+	[DllImport("gdi32.dll")]
+	private static extern int GetObjectW(nint handle, int size, out NativeBitmap bitmap);
+
+	[DllImport("gdi32.dll")]
+	private static extern int GetDIBits(nint context, nint bitmap, uint start, uint lines, byte[] pixels, ref BitmapHeader header, uint usage);
+
+	[DllImport("user32.dll")]
+	private static extern nint GetDC(nint window);
+
+	[DllImport("user32.dll")]
+	private static extern int ReleaseDC(nint window, nint context);
 
 	[DllImport("user32.dll")]
 	private static extern bool DestroyMenu(nint menu);
