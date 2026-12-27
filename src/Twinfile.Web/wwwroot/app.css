@@ -67,6 +67,7 @@ html:has(.explorer) { scrollbar-gutter: auto; }
 .explorer { height: 100dvh; display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-2) var(--space-3); }
 .ex-top { display: flex; align-items: center; gap: var(--space-3); }
 .ex-top h1 { font-size: var(--font-size-lg); margin-inline-end: auto; }
+.ex-top h1 small { font-size: var(--font-size-xs); font-weight: var(--font-weight-regular); color: var(--color-text-muted); }
 .explorer:not(.single) .ex-other { display: none; }
 
 .ex-tools { display: flex; gap: var(--space-1); }
@@ -301,6 +302,8 @@ html:has(.explorer) { scrollbar-gutter: auto; }
   .explorer { padding: var(--space-2); }
   .ex-panels { grid-template-columns: minmax(0, 1fr); }
   .ex-top { flex-wrap: wrap; gap: var(--space-2); }
+  .ex-top h1 { line-height: 1.1; }
+  .ex-top h1 small { display: block; }
   .with-tree .ex-tree { flex: 1; width: auto; max-width: none; resize: none; }
   .ex-panel:not(.active), .ex-layout, .ex-commands kbd, .ex-prompt, .with-tree .ex-panels { display: none; }
   .explorer:not(.single) .ex-other { display: inline-flex; }

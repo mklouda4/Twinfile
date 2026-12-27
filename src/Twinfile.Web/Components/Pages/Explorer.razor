@@ -1,5 +1,6 @@
 @page "/explorer"
 @layout BareLayout
+@using System.Reflection
 @using Twinfile.Core.Localization
 @using Twinfile.Core.Operations
 
@@ -7,7 +8,7 @@
 <div class="explorer" id="explorer">
     <header class="ex-top">
         <img class="brand-logo" src="favicon.ico" alt="" width="28" height="28" />
-        <h1>Twinfile</h1>
+        <h1>Twinfile <small>@Version</small></h1>
         <div class="ex-tools">
             <button class="btn icon small ghost" type="button" data-command="tree" aria-pressed="false" aria-label='@L.T("Strom složek")' title='@L.T("Strom složek (Ctrl+B)")'><Icon Name="list-tree" /></button>
             <button class="btn icon small ghost" type="button" data-command="hidden" aria-pressed="false" aria-label='@L.T("Zobrazit skryté soubory")' title='@L.T("Zobrazit skryté soubory (Ctrl+H)")'><Icon Name="eye" /></button>
@@ -100,3 +101,7 @@
     </footer>
 </div>
 <script type="module" src="@Assets["js/explorer.js"]"></script>
+
+@code {
+    private static readonly string Version = typeof(Explorer).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+')[0];
+}
