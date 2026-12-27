@@ -75,7 +75,7 @@ function Wait-Web($Process) {
 
 function Get-Launch([string]$Mode) {
     # Přes conhost --headless neproblikne okno.
-    @{ Execute = "$env:SystemRoot\System32\conhost.exe"; Argument = "--headless powershell.exe -NoProfile -File `"$PSCommandPath`" -$Mode -Port $Port" }
+    @{ Execute = "$env:SystemRoot\System32\conhost.exe"; Argument = "--headless powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File `"$PSCommandPath`" -$Mode -Port $Port" }
 }
 
 # Jinak by -WhatIf vypisoval i zkratky, které si tyhle moduly zakládají při načtení.
@@ -117,6 +117,11 @@ if ($Install) {
 }
 
 if ($Uninstall) {
+    # Úlohu, zástupce i klíč může používat jiná kopie Twinfile.
+    if ($installed) {
+        $script = [regex]::Match([string](Get-ScheduledTask -TaskName $task).Actions[0].Arguments, '-File "([^"]+)"').Groups[1].Value
+        if ($script -and $script -ne $PSCommandPath -and (Test-Path $script)) { throw "Web po přihlášení spouští jiná kopie: $script. Odeber ho z ní." }
+    }
     if ($installed -and $PSCmdlet.ShouldProcess($task, 'Zastavit a odebrat úlohu')) {
         Stop-ScheduledTask -TaskName $task
         Unregister-ScheduledTask -TaskName $task -Confirm:$false

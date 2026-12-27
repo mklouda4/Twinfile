@@ -388,7 +388,16 @@ async function transfer(panel, list, target, move) {
   });
   if (answer !== "ok") return;
   await guard(async () => {
-    await api("copy", { paths: list.map(i => panel.full(i)), target: input.value, move });
+    const request = { paths: list.map(i => panel.full(i)), target: input.value, move };
+    if ((await api("copy", request)).same) {
+      const copy = await ask({
+        title: t("Kopírovat {0} do stejné složky?", what(list)),
+        content: [el("p", {}, t("Kopie dostane nové jméno, původní zůstane beze změny."))],
+        buttons: [{ label: t("Vytvořit kopii"), value: "ok", kind: "primary", focus: true }, { label: t("Zrušit"), value: "" }]
+      });
+      if (copy !== "ok") return;
+      await api("copy", { ...request, duplicate: true });
+    }
     panel.marked.clear();
     panel.draw();
     watch();

@@ -24,6 +24,48 @@ public sealed class CopyEngine(Func<FileEntry, FileEntry, CancellationToken, Tas
 		return entries.Select((FileEntry e) => new CopyItem(sourceDirectory, e, target, e.Name)).ToList();
 	}
 
+	/// <summary>Leží některá z položek přímo v cílové složce?</summary>
+	public static bool AnyInPlace(Location sourceDirectory, IEnumerable<FileEntry> entries, Location target)
+	{
+		return entries.Any(e => IsInPlace(sourceDirectory, e, target));
+	}
+
+	/// <summary>Jako Items, ale položky, které už v cílové složce leží, dostanou jméno „xxx - kopie“, „xxx - kopie (2)“…</summary>
+	public static async Task<IReadOnlyList<CopyItem>> DuplicatesAsync(Location sourceDirectory, IEnumerable<FileEntry> entries, Location target, CancellationToken ct = default)
+	{
+		List<CopyItem> items = new List<CopyItem>();
+		foreach (FileEntry entry in entries)
+		{
+			string name = IsInPlace(sourceDirectory, entry, target) ? await CopyNameAsync(entry, target, ct) : entry.Name;
+			items.Add(new CopyItem(sourceDirectory, entry, target, name));
+		}
+		return items;
+	}
+
+	private static bool IsInPlace(Location source, FileEntry entry, Location target)
+	{
+		return source.FileSystem == target.FileSystem && target.FileSystem.NameComparer.Equals(entry.Path, target.Child(entry.Name).Path);
+	}
+
+	private static async Task<string> CopyNameAsync(FileEntry entry, Location target, CancellationToken ct)
+	{
+		// U složky tečka ve jméně příponu neznamená, u „.gitignore“ taky ne.
+		string stem = entry.IsDirectory ? entry.Name : Path.GetFileNameWithoutExtension(entry.Name);
+		string extension = entry.Name[stem.Length..];
+		if (stem == "")
+		{
+			(stem, extension) = (extension, "");
+		}
+		for (int i = 1; ; i++)
+		{
+			string name = stem + L.T(" - kopie") + (i == 1 ? "" : $" ({i})") + extension;
+			if (await target.FileSystem.FindAsync(target.Child(name).Path, ct) is null)
+			{
+				return name;
+			}
+		}
+	}
+
 	public async Task<OperationResult> RunAsync(IReadOnlyList<CopyItem> items, bool move, IProgress<CopyProgress>? progress = null, CancellationToken ct = default(CancellationToken))
 	{
 		List<OperationError> errors = new List<OperationError>();

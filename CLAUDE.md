@@ -19,7 +19,7 @@ Texty v UI jsou česky přímo v kódu (`L.T("…")`, v XAML `{s:T '…'}`), ang
 
 - Aplikace běží jen jednou (`SingleInstance`), další spuštění předá složku přes pojmenovanou rouru.
 - Terminál na serveru (`SshShell`, `SshPty`) má vlastní spojení se stejným přihlášením jako SFTP. `AttachConnection` jde volat až po `TemplateApplied`.
-- Kopírování na místním disku dělá Windows (`NativeCopy`), malé soubory jdou souběžně. Dotaz na konflikt smí být otevřený jen jeden.
+- Kopírování na místním disku dělá Windows (`NativeCopy`), malé soubory jdou souběžně. Dotaz na konflikt smí být otevřený jen jeden. Kopie do stejné složky (`CopyEngine.DuplicatesAsync`) se dělá až po potvrzení v UI.
 - Proměnná `TWINFILE_DATA` spustí samostatnou instanci s vlastním nastavením, hodí se pro měření a zkoušky.
 - SSH.NET v zadané cestě rozbalí odkazy, takže `DeleteFileAsync` i `RenameFileAsync` zasáhnou cíl odkazu. Odkaz se proto maže a přejmenovává přes položku z výpisu složky (`SftpFileSystem.FindListedAsync`).
 - Server se odpojí, když ho nikdo nepoužívá (`MainWindow.ReleaseServersAsync`, na webu tlačítkem přes `Servers.DisconnectAsync`). Každá nová úloha proto musí v `JobList.RunAsync` / `Jobs.Start` uvést souborové systémy, se kterými pracuje, a okno nad složkou `IServerWindow`.
@@ -38,12 +38,13 @@ Texty v UI jsou česky přímo v kódu (`L.T("…")`, v XAML `{s:T '…'}`), ang
     dotnet run --project src/Twinfile
     ./web.ps1                             # správce souborů v prohlížeči na http://localhost:5188
     ./web.ps1 -Install | -Uninstall [-WhatIf]   # jen vydaná verze: spouštění po přihlášení, stálý klíč, zástupce
-    ./publish.ps1 [-Only Desktop|Web] [-Thumbprint <otisk>]   # Twinfile.exe a web do publish/, volitelně podepsané
+    ./publish.ps1 [-Only Desktop|Web] [-Installer] [-Thumbprint <otisk>]   # Twinfile.exe a web do publish/, volitelně podepsané
 
 ## Nasazení
 - Push do `main` spustí `.github/workflows/release.yml`: testy, další číslo verze, sestavení a vydání na GitHubu. Samotné `.md` a `docs/` nic nevydají.
 - Číslo počítá `version.ps1` stejně jako ParcelTracker a VERA: `VERSION` (major.minor, zvyšuje se ručně při větší změně) + počet commitů, třetí číslo 0–19, druhé 0–9. V `.csproj` se nemění.
 - Předmět a odrážky commitu čte uživatel v Nastavení → Co je nového, piš je pro něj. Vnitřní změna začíná „Úklid…“, „Testy…“, „docs“ nebo „CI“ a v novinkách není.
+- Instalátor je `installer/Twinfile.iss` (Inno Setup, bez práv správce). `AppId` se nesmí změnit. Odinstalace volá `Twinfile.exe --uninstall` a na web po přihlášení i náhradu Průzkumníka sáhne, jen když vedou na její složku; vedle může být přenosná verze. Action ho před vydáním zkouší přes `installer/test.ps1`.
 - Nainstalovaná verze je v `C:\PROGRAMY\Twinfile`, předchozí se nechává vedle jako záloha.
 
 ## Požadavky uživatele

@@ -52,7 +52,17 @@ Správce souborů se dvěma panely po vzoru Total Commanderu a Průzkumníka, ja
 
 ![Porovnání složek na webu](docs/obrazky/web-porovnani.jpg)
 
-## Spuštění
+## Instalace
+
+Ke stažení v [Releases](https://github.com/mklouda4/Twinfile/releases/latest), jen pro 64bitové Windows 10 a 11:
+
+- **`Twinfile-setup.exe`** nainstaluje Twinfile a volitelně i web. Práva správce nepotřebuje, instaluje jen pro přihlášeného uživatele. Novější verze se nainstaluje stejným způsobem přes starou, nastavení zůstane. Odinstaluje se v Nastavení Windows a vrátí přitom Průzkumníka, pokud ho Twinfile nahrazoval.
+- **`Twinfile.exe`** je přenosná verze: jediný soubor, který stačí spustit.
+- **`Twinfile-web-….zip`** je samotný web.
+
+Programy zatím nejsou podepsané, Windows proto po stažení můžou zobrazit varování SmartScreen.
+
+## Spuštění ze zdrojových kódů
 
 Je potřeba [.NET 10 SDK](https://dotnet.microsoft.com/download).
 
@@ -77,6 +87,7 @@ dotnet run --project src/Twinfile -- D:\PersonalProjects
 Ve složce `publish` vznikne `Twinfile.exe` a vedle něj web: složka `web`, `web.ps1` a `Twinfile Web.cmd`, kterým se spouští. Celý obsah jde zkopírovat kamkoli, .NET na cílovém počítači být nemusí. Samotný desktop stačí jako jediný soubor `Twinfile.exe`.
 
 - `-Only Desktop` nebo `-Only Web` sestaví jen jednu část.
+- `-Installer` přidá `Twinfile-setup.exe`. Potřebuje [Inno Setup 6](https://jrsoftware.org/isdl.php); hotový instalátor vyzkouší `./installer/test.ps1`.
 - `-Thumbprint` programy zároveň podepíše, viz [docs/podpis.md](docs/podpis.md).
 
 ## Webové rozhraní

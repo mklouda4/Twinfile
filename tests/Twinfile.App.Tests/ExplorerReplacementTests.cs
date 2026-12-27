@@ -103,6 +103,20 @@ public sealed class ExplorerReplacementTests
 	}
 
 	[Fact]
+	public void Points_here_only_for_registered_copy()
+	{
+		Memory registry = new();
+		ExplorerReplacement explorer = new(registry, Exe);
+		Assert.False(explorer.PointsHere);
+		explorer.Enable();
+		Assert.True(explorer.PointsHere);
+		Assert.False(new ExplorerReplacement(registry, @"E:\Portable\Twinfile.exe").PointsHere);
+		// I když výchozí program převzal jiný správce, položka v nabídce po odinstalaci zůstat nesmí.
+		registry.Write(Folders, "", "files");
+		Assert.True(explorer.PointsHere);
+	}
+
+	[Fact]
 	public void Repair_does_nothing_when_disabled()
 	{
 		Memory registry = new();

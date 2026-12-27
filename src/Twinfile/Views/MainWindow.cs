@@ -1282,11 +1282,20 @@ public partial class MainWindow : Window
 		}
 		string what = ((entries.Count == 1) ? ("„" + entries[0].Name + "“") : Format.Items(entries.Count));
 		string target = ((to.FileSystem is LocalFileSystem) ? to.Path : (to.FileSystem.DisplayName + ":" + to.Path));
-		if (confirm && !await Dialogs.ConfirmAsync(this, move ? L.T("Přesunout") : L.T("Kopírovat"), move ? L.F($"Přesunout {what} do\n{target}") : L.F($"Kopírovat {what} do\n{target}"), move ? L.T("Přesunout") : L.T("Kopírovat")))
+		// Přesun do stejné složky nic nedělá, kopie dostane nové jméno.
+		bool duplicate = !move && CopyEngine.AnyInPlace(from, entries, to);
+		if (duplicate)
+		{
+			if (!await Dialogs.ConfirmAsync(this, L.T("Kopírovat"), L.F($"Kopírovat {what} do stejné složky?") + "\n" + L.T("Kopie dostane nové jméno, původní zůstane beze změny."), L.T("Vytvořit kopii")))
+			{
+				return;
+			}
+		}
+		else if (confirm && !await Dialogs.ConfirmAsync(this, move ? L.T("Přesunout") : L.T("Kopírovat"), move ? L.F($"Přesunout {what} do\n{target}") : L.F($"Kopírovat {what} do\n{target}"), move ? L.T("Přesunout") : L.T("Kopírovat")))
 		{
 			return;
 		}
-		OperationResult? result = await RunCopyAsync(move ? L.F($"Přesouvám {what} → {target}") : L.F($"Kopíruji {what} → {target}"), (CopyEngine engine, JobVm job) => engine.RunAsync(CopyEngine.Items(from, entries, to), move, job, job.Token), from.FileSystem, to.FileSystem);
+		OperationResult? result = await RunCopyAsync(move ? L.F($"Přesouvám {what} → {target}") : L.F($"Kopíruji {what} → {target}"), async (CopyEngine engine, JobVm job) => await engine.RunAsync(duplicate ? await CopyEngine.DuplicatesAsync(from, entries, to, job.Token) : CopyEngine.Items(from, entries, to), move, job, job.Token), from.FileSystem, to.FileSystem);
 		if (move && result is { Errors.Count: 0, Skipped: 0 })
 		{
 			foreach (FileEntry entry in entries)

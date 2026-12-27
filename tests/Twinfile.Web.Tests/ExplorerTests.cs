@@ -188,6 +188,17 @@ public sealed class ExplorerTests : IDisposable
         Assert.False(File.Exists(_t["b/x.txt"]));
     }
 
+    [Fact]
+    public async Task Copy_into_same_folder_asks_first()
+    {
+        JsonElement answer = await Post("copy", new { paths = new[] { _t["a/x.txt"] }, target = _t["a"], move = false });
+        Assert.True(answer.GetProperty("same").GetBoolean());
+        Assert.False(File.Exists(_t["a/x - kopie.txt"]));
+
+        await Run("copy", new { paths = new[] { _t["a/x.txt"] }, target = _t["a"], move = false, duplicate = true });
+        Assert.Equal("x", File.ReadAllText(_t["a/x - kopie.txt"]));
+    }
+
     [Theory]
     [InlineData("Overwrite", "x")]
     [InlineData("Skip", "starý")]

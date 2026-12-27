@@ -121,7 +121,7 @@ html:has(.explorer) { scrollbar-gutter: auto; }
 }
 .ex-crumbs ol { display: flex; margin: 0; padding: 0; list-style: none; white-space: nowrap; }
 .ex-crumbs li { display: flex; align-items: center; }
-.ex-crumbs li button { height: 100%; }
+.ex-crumbs li button { height: 100%; white-space: nowrap; }
 .ex-crumbs li + li::before { content: "›" / ""; color: var(--color-text-muted); }
 .ex-crumbs button { padding: 0 var(--space-1); border: 0; border-radius: var(--radius-sm); background: none; color: inherit; font: inherit; cursor: pointer; }
 .ex-crumbs button:hover { background: var(--color-accent-soft); }

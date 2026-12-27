@@ -88,6 +88,30 @@ public sealed class CopyTests : IDisposable
 		Assert.Equal("source", _t.Read("b/f (3).txt"));
 	}
 
+	[Fact]
+	public async Task Copy_into_same_folder_gets_new_name()
+	{
+		_t.Write("a/f.tar.gz", "file");
+		_t.Write("a/v1.0/in.txt", "inside");
+		_t.Write("a/.env", "dot");
+		_t.Write("b/other.txt", "other");
+		IReadOnlyList<CopyItem> plain = await Copying.Items(_t.At("a"), _t.At("a"), "f.tar.gz", "v1.0", ".env");
+		List<FileEntry> entries = plain.Select(i => i.Entry).ToList();
+		entries.AddRange((await Copying.Items(_t.At("b"), _t.At("a"), "other.txt")).Select(i => i.Entry));
+		Assert.True(CopyEngine.AnyInPlace(_t.At("a"), entries, _t.At("a")));
+		Assert.False(CopyEngine.AnyInPlace(_t.At("a"), entries.Take(3), _t.At("b")));
+
+		for (int i = 0; i < 2; i++)
+		{
+			IReadOnlyList<CopyItem> items = await CopyEngine.DuplicatesAsync(_t.At("a"), i == 0 ? entries : entries.Take(3), _t.At("a"));
+			Assert.Empty((await Copying.Run(items, move: false)).Errors);
+		}
+
+		Assert.Equal(new[] { ".env", ".env - kopie", ".env - kopie (2)", "f.tar - kopie (2).gz", "f.tar - kopie.gz", "f.tar.gz", "other.txt",
+			"v1.0", "v1.0 - kopie", "v1.0 - kopie (2)", "v1.0 - kopie (2)/in.txt", "v1.0 - kopie/in.txt", "v1.0/in.txt" }.Order(StringComparer.Ordinal), _t.Tree("a").Order(StringComparer.Ordinal));
+		Assert.Equal("inside", _t.Read("a/v1.0 - kopie (2)/in.txt"));
+	}
+
 	[Theory]
 	[InlineData(true, 1)]
 	[InlineData(false, 2)]

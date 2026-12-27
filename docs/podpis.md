@@ -16,7 +16,7 @@ Podepsaný program pak sestaví:
 ./publish.ps1 -Thumbprint <otisk>
 ```
 
-Skript skončí chybou, když podpis není platný nebo nemá časové razítko. Podepisuje se `Twinfile.exe`; knihovny uvnitř se zvlášť nepodepisují.
+Skript skončí chybou, když podpis není platný nebo nemá časové razítko. Podepisuje se `Twinfile.exe`, web a s `-Installer` i instalátor; knihovny uvnitř se zvlášť nepodepisují.
 
 ## Odkud certifikát
 

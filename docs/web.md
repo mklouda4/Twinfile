@@ -51,7 +51,7 @@ Jde jen z vydané verze (`publish.ps1`), spouští se ve složce, kde má zůsta
 - Klíč pak zůstává stejný i po restartu. Leží v `%APPDATA%\Twinfile\web.key` zašifrovaný pro účet Windows; `-Uninstall` ho smaže. V cookie není: ta platí jen do ukončení webu, po restartu ho proto znovu otevři zástupcem.
 - Zástupce klíč neobsahuje a otevře web, jen když na portu opravdu běží Twinfile.
 - Když web na pozadí nenaběhne, důvod je v `%APPDATA%\Twinfile\web.log`.
-- Před výměnou za novou verzi spusť `-Uninstall`, jinak jsou soubory zamčené.
+- Instalátor při aktualizaci web na pozadí sám zastaví a zase spustí. Při ruční výměně souborů nejdřív spusť `-Uninstall`, jinak jsou zamčené.
 
 Tahle část se zapne jen v prostředí Development s `LocalOnly=true`. Na serveru není vůbec dostupná.
 

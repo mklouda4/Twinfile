@@ -9,6 +9,9 @@ internal static class Program
 {
 	private const string RestoreExplorer = "--restore-explorer";
 
+	/// <summary>Volá odinstalátor. Náhradu Průzkumníka vypne jen tehdy, když vede na tuhle kopii.</summary>
+	private const string Uninstall = "--uninstall";
+
 	public static SingleInstance? Instance { get; private set; }
 
 	public static string? StartPath { get; private set; }
@@ -20,6 +23,15 @@ internal static class Program
 		{
 			ExplorerReplacement.ForCurrentApp()?.Disable();
 			ExplorerReplacement.NotifyShell();
+			return;
+		}
+		if (args.Length == 1 && args[0] == Uninstall)
+		{
+			if (ExplorerReplacement.ForCurrentApp() is { PointsHere: true } explorer)
+			{
+				explorer.Disable();
+				ExplorerReplacement.NotifyShell();
+			}
 			return;
 		}
 		StartPath = Services.StartPath.Parse(args);

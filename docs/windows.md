@@ -8,7 +8,7 @@ Zapíná se v **Nastavení → Obecné → Používat Twinfile místo Průzkumn�
 
 Windows si pamatuje přesnou cestu k `Twinfile.exe`. Volbu proto zapínej až z trvalé složky, ne z `bin` nebo Stažených souborů. Po přesunu složky stačí Twinfile jednou spustit z nového místa a cesta se opraví.
 
-**Před smazáním Twinfile volbu vypni**, nebo spusť:
+Odinstalace z Nastavení Windows Průzkumníka vrátí sama. **Před smazáním přenosné verze volbu vypni**, nebo spusť:
 
     Twinfile.exe --restore-explorer
 

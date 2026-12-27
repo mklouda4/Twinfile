@@ -13,7 +13,7 @@ using Twinfile.Web.Files;
 
 namespace Twinfile.Web.Explorer;
 
-public sealed record CopyRequest(string[]? Paths, string? Target, bool Move);
+public sealed record CopyRequest(string[]? Paths, string? Target, bool Move, bool Duplicate = false);
 
 public sealed record DeleteRequest(string[]? Paths, bool Permanent);
 
@@ -226,8 +226,14 @@ public static class ExplorerApi
             {
                 throw new ExplorerException(L.T("Cílová složka neexistuje."));
             }
+            bool same = !request.Move && CopyEngine.AnyInPlace(from, entries, target);
+            if (same && !request.Duplicate)
+            {
+                // Stránka se zeptá a pošle požadavek znovu s Duplicate.
+                return Results.Ok(new { same });
+            }
             string title = request.Move ? L.F($"Přesouvám {What(entries)}") : L.F($"Kopíruji {What(entries)}");
-            return new { id = jobs.Start(title, (progress, ask, stop) => new CopyEngine(ask).RunAsync(CopyEngine.Items(from, entries, target), request.Move, progress, stop), from.FileSystem, target.FileSystem) };
+            return Results.Ok(new { id = jobs.Start(title, async (progress, ask, stop) => await new CopyEngine(ask).RunAsync(same ? await CopyEngine.DuplicatesAsync(from, entries, target, stop) : CopyEngine.Items(from, entries, target), request.Move, progress, stop), from.FileSystem, target.FileSystem) });
         });
 
         api.MapPost("/delete", async (DeleteRequest request, Places places, Jobs jobs, CancellationToken ct) =>

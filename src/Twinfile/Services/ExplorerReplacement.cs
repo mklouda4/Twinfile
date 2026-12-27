@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 
 namespace Twinfile.App.Services;
@@ -32,6 +33,9 @@ public sealed class ExplorerReplacement(IRegistryValues registry, string executa
 	}
 
 	public bool IsEnabled => registry.Read(Shell("Directory"), "") == Verb;
+
+	/// <summary>Zapsaný příkaz spouští tuhle kopii Twinfile, ne třeba přenosnou v jiné složce.</summary>
+	public bool PointsHere => Targets.Any(target => executable.Equals(RegisteredProgram(target), StringComparison.OrdinalIgnoreCase));
 
 	public void Enable()
 	{
@@ -91,9 +95,8 @@ public sealed class ExplorerReplacement(IRegistryValues registry, string executa
 	/// <summary>Po přesunu portable složky opraví cestu, jakmile se Twinfile spustí z nového místa.</summary>
 	public bool Repair()
 	{
-		string? command = IsEnabled ? registry.Read(Shell("Directory") + "\\" + Verb + @"\command", "") : null;
-		string[]? parts = command?.Split('"');
-		if (parts is not { Length: > 2 } || parts[1].Equals(executable, StringComparison.OrdinalIgnoreCase) || _exists(parts[1]))
+		string? program = IsEnabled ? RegisteredProgram("Directory") : null;
+		if (program == null || program.Equals(executable, StringComparison.OrdinalIgnoreCase) || _exists(program))
 		{
 			return false;
 		}
@@ -107,6 +110,11 @@ public sealed class ExplorerReplacement(IRegistryValues registry, string executa
 		{
 			SHChangeNotify(0x08000000, 0, 0, 0);
 		}
+	}
+
+	private string? RegisteredProgram(string target)
+	{
+		return registry.Read(Shell(target) + "\\" + Verb + @"\command", "")?.Split('"') is { Length: > 2 } parts ? parts[1] : null;
 	}
 
 	private string WinECommand => $"\"{executable}\"";
