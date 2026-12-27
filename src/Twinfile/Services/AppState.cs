@@ -118,7 +118,12 @@ public sealed class AppState
 	{
 		if (ServerOf(profile) is { } value)
 		{
-			return new Location(value, (value is SftpFileSystem sftpFileSystem) ? sftpFileSystem.Home : value.Root);
+			return new Location(value, value switch
+			{
+				SftpFileSystem sftp => sftp.Home,
+				FtpFileSystem ftp => ftp.Home,
+				_ => value.Root
+			});
 		}
 		Location home = await Connections.OpenAsync(profile, secret, ct);
 		// Sdílená složka se otevírá jako místní, nic se kvůli ní nedrží.

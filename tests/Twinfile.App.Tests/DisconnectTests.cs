@@ -30,7 +30,23 @@ public sealed class DisconnectTests : IDisposable
 	public void Dispose()
 	{
 		_s3.Dispose();
-		Directory.Delete(_folder, recursive: true);
+		foreach (TabVm tab in _panel.Tabs)
+		{
+			tab.Dispose();
+		}
+		// Načítání spuštěné přepnutím záložky může složku ještě chvilku držet.
+		for (int i = 0; ; i++)
+		{
+			try
+			{
+				Directory.Delete(_folder, recursive: true);
+				return;
+			}
+			catch (IOException) when (i < 40)
+			{
+				Thread.Sleep(50);
+			}
+		}
 	}
 
 	private async Task<Location> ConnectAsync() => await _state.ConnectAsync(_profile, "test", CancellationToken.None);

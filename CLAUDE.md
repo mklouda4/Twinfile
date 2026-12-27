@@ -12,7 +12,7 @@ Zdrojáky byly 26. 12. 2026 obnoveny dekompilací z publishe `Twinfile-win-x64.z
 - Pozor na pořadí statických inicializátorů (viz `ColorTheme.Current`).
 
 ## Struktura
-- `src/Twinfile.Core` – souborové systémy (lokální, ZIP, TAR, SFTP, SMB, S3), kopírování, porovnání, Git, štítky, jazyky
+- `src/Twinfile.Core` – souborové systémy (lokální, ZIP, TAR, SFTP, FTP/FTPS, SMB, S3), kopírování, porovnání, Git, štítky, jazyky
 - `src/Twinfile.Web` – Blazor vykreslený na serveru bez trvalého spojení. Na serveru jen pro čtení a k souborům jen přes `SharedFolder`, který hlídá `..` a odkazy. `Explorer/` je správce celého disku a zapíná se jen s `LocalOnly` v Development (klíč a vlastní jméno `….localhost` z `web.ps1`); na serveru se nesmí dát zapnout. Skripty jsou moduly ve `wwwroot/js` (`ui.js` společné), texty v nich `t("…")` se stejným `en.json`; chybějící překlad hlídá test. UI stojí na DesignSystem (`wwwroot/css/ds` needitovat).
 - `src/Twinfile` – UI: `Views`, `Controls`, `ViewModels`, `Services`
 
@@ -24,6 +24,7 @@ Texty v UI jsou česky přímo v kódu (`L.T("…")`, v XAML `{s:T '…'}`), ang
 - Proměnná `TWINFILE_DATA` spustí samostatnou instanci s vlastním nastavením, hodí se pro měření a zkoušky.
 - SSH.NET v zadané cestě rozbalí odkazy, takže `DeleteFileAsync` i `RenameFileAsync` zasáhnou cíl odkazu. Odkaz se proto maže a přejmenovává přes položku z výpisu složky (`SftpFileSystem.FindListedAsync`).
 - Server se odpojí, když ho nikdo nepoužívá (`MainWindow.ReleaseServersAsync`, na webu tlačítkem přes `Servers.DisconnectAsync`). Každá nová úloha proto musí v `JobList.RunAsync` / `Jobs.Start` uvést souborové systémy, se kterými pracuje, a okno nad složkou `IServerWindow`.
+- FTP: jedno spojení zvládne jednu věc, proto `FtpPool` (nejvýš 4, omezení serveru se přizpůsobí). Spojení po přerušeném přenosu se zahazuje. FTPS nikdy nespadne na nešifrované. Smazání zkouší `DELE` i na složku, protože MLSD neprozradí odkaz. V testech server zastupuje `FakeFtp`.
 - `RemoteEdit` přepisuje soubor na SFTP přímo (`OverwriteAsync`), aby zůstala práva, vlastník i odkaz.
 - Web nastavení desktopu (`settings.json`) jen čte, vlastní připnutí, sekce a servery má v `web.json` (`Explorer/Sidebar.cs`). Připojení drží `Explorer/Servers.cs`, cesta na serveru je `Jméno|/složka`; S3 v testech zastupuje `FakeS3`.
 - `GitClient.StatusAsync` drží otevřenou cestu, git jinak na připojeném disku vrací skutečné umístění a značky v seznamu chybí.
@@ -41,7 +42,7 @@ Texty v UI jsou česky přímo v kódu (`L.T("…")`, v XAML `{s:T '…'}`), ang
 - Důvod vzniku: Průzkumník je pomalý, Total Commander zastaralý a placený.
 - Hlavní je rychlost i na velkých složkách a náhled velkých souborů jako v TC.
 - Přepínatelné rozložení Commander / Explorer; v Commanderu zapínatelný rychlý přístup a strom PC.
-- Archivy jako složky, SFTP/SMB/S3, Git stav, štítky.
+- Archivy jako složky, SFTP/FTP/SMB/S3, Git stav, štítky.
 - Porovnání složek a souborů jako v TC: podle obsahu, ignorovat datum, i porovnání výběru, hromadné kopírování z porovnání.
 - Nastavení: jazyk, program pro F4, téma; vlastní zkratky i pro porovnání; ikony místo popisů nahoře; hledání v souborech.
 - Otevřené: jestli přidat MCP.

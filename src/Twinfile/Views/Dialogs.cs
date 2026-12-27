@@ -210,11 +210,13 @@ public static class Dialogs
 	{
 		ComboBox kind = new ComboBox
 		{
-			ItemsSource = new string[3]
+			ItemsSource = new string[]
 			{
 				"SFTP",
 				L.T("SMB (sdílená složka)"),
-				"S3 (RustFS, MinIO, AWS)"
+				"S3 (RustFS, MinIO, AWS)",
+				L.T("FTPS (šifrované FTP)"),
+				L.T("FTP (nešifrované)")
 			},
 			SelectedIndex = 0,
 			HorizontalAlignment = HorizontalAlignment.Stretch
@@ -250,6 +252,11 @@ public static class Dialogs
 		Row(Label(L.T("Typ")), kind);
 		Row(Label(L.T("Název")), name);
 		Row(addressLabel, address);
+		TextBlock plainNote = Label(L.T("Heslo i soubory půjdou po síti nešifrovaně. Jestli to server umí, zvol FTPS nebo SFTP."));
+		plainNote.TextWrapping = Avalonia.Media.TextWrapping.Wrap;
+		plainNote.MaxWidth = 420.0;
+		plainNote.HorizontalAlignment = HorizontalAlignment.Left;
+		form.Children.Insert(1, plainNote);
 		StackPanel portRow = Row(Label(L.T("Port")), port);
 		Row(userLabel, user);
 		Row(secretLabel, secret);
@@ -273,6 +280,11 @@ public static class Dialogs
 		}
 		kind.SelectionChanged += (object? _, SelectionChangedEventArgs _) =>
 		{
+			// Ručně zadaný port zůstane, výchozí se přepne podle typu.
+			if (port.Text is "22" or "21")
+			{
+				port.Text = (ConnectionKind)kind.SelectedIndex is ConnectionKind.Ftp or ConnectionKind.Ftps ? "21" : "22";
+			}
 			Update();
 		};
 		Update();
@@ -347,7 +359,7 @@ public static class Dialogs
 			TextBlock textBlock = addressLabel;
 			textBlock.Text = selectedIndex switch
 			{
-				ConnectionKind.Sftp => L.T("Server"), 
+				ConnectionKind.Sftp or ConnectionKind.Ftp or ConnectionKind.Ftps => L.T("Server"), 
 				ConnectionKind.Smb => L.T("Cesta (\\\\server\\sdílení)"), 
 				_ => L.T("Adresa (například http://nas:9000)"), 
 			};
@@ -356,6 +368,7 @@ public static class Dialogs
 			{
 				ConnectionKind.S3 => "Access key", 
 				ConnectionKind.Smb => L.T("Uživatel (prázdné = přihlášený účet)"), 
+				ConnectionKind.Ftp or ConnectionKind.Ftps => L.T("Uživatel (prázdné = anonymně)"), 
 				_ => L.T("Uživatel"), 
 			};
 			textBlock = secretLabel;
@@ -365,9 +378,9 @@ public static class Dialogs
 				ConnectionKind.Sftp => L.T("Heslo (nebo heslo ke klíči)"), 
 				_ => L.T("Heslo"), 
 			};
-			StackPanel stackPanel = portRow;
-			bool isVisible = (keyRow.IsVisible = selectedIndex == ConnectionKind.Sftp);
-			stackPanel.IsVisible = isVisible;
+			keyRow.IsVisible = selectedIndex == ConnectionKind.Sftp;
+			portRow.IsVisible = selectedIndex is ConnectionKind.Sftp or ConnectionKind.Ftp or ConnectionKind.Ftps;
+			plainNote.IsVisible = selectedIndex == ConnectionKind.Ftp;
 			regionRow.IsVisible = selectedIndex == ConnectionKind.S3;
 		}
 	}

@@ -41,7 +41,7 @@ internal static class SshConnection
 		catch (Exception) when (seen != null && seen != options.KnownFingerprint)
 		{
 			client.Dispose();
-			throw new UnknownHostKeyException(options.Host, seen, options.KnownFingerprint != null);
+			throw UnknownHostKeyException.ForKey(options.Host, seen, options.KnownFingerprint != null);
 		}
 		catch
 		{

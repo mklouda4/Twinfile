@@ -4,5 +4,7 @@ public enum ConnectionKind
 {
 	Sftp,
 	Smb,
-	S3
+	S3,
+	Ftps,
+	Ftp
 }

@@ -111,8 +111,12 @@ export class Sidebar {
   async editServer(server) {
     const input = (value, more = {}) => el("input", { type: "text", value, spellcheck: false, autocomplete: "off", autocapitalize: "none", ...more });
     const row = (label, node) => { const text = el("span", {}, label); return Object.assign(el("label", { className: "field" }, text, node), { text }); };
-    const kinds = [["Sftp", "SFTP"], ["Smb", t("SMB (sdílená složka)")], ["S3", "S3 (RustFS, MinIO, AWS)"]].map(([value, label]) => {
-      const radio = el("input", { type: "radio", name: "kind", value, checked: value === (server?.kind ?? "Sftp"), onchange: () => update() });
+    const kinds = [["Sftp", "SFTP"], ["Smb", t("SMB (sdílená složka)")], ["S3", "S3 (RustFS, MinIO, AWS)"], ["Ftps", t("FTPS (šifrované FTP)")], ["Ftp", t("FTP (nešifrované)")]].map(([value, label]) => {
+      const radio = el("input", { type: "radio", name: "kind", value, checked: value === (server?.kind ?? "Sftp"), onchange: () => {
+        // Ručně zadaný port zůstane, výchozí se přepne podle typu.
+        if (["21", "22"].includes(port.value)) port.value = value.startsWith("Ftp") ? 21 : 22;
+        update();
+      } });
       return Object.assign(el("label", { className: "check" }, radio, label), { radio });
     });
     const name = input(server?.name ?? "", { autofocus: true });
@@ -125,19 +129,22 @@ export class Sidebar {
     const remember = check(this.view.canRemember ? t("Uložit heslo (zašifrované pro můj účet Windows)") : t("Heslo jde uložit jen na Windows"), !!server?.remembered);
     remember.input.disabled = !this.view.canRemember;
     const rows = { address: row("", address), port: row(t("Port"), port), user: row("", user), secret: row("", secret), key: row(t("Soubor se soukromým klíčem (nepovinné)"), key), region: row(t("Region"), region) };
+    const plain = el("p", { className: "muted" }, t("Heslo i soubory půjdou po síti nešifrovaně. Jestli to server umí, zvol FTPS nebo SFTP."));
     const kind = () => kinds.find(k => k.radio.checked).radio.value;
     const update = () => {
       const now = kind();
-      rows.address.text.textContent = { Sftp: t("Server"), Smb: t("Cesta (\\\\server\\sdílení)"), S3: t("Adresa (například http://nas:9000)") }[now];
-      rows.user.text.textContent = { Sftp: t("Uživatel"), Smb: t("Uživatel (prázdné = přihlášený účet)"), S3: "Access key" }[now];
-      rows.secret.text.textContent = { Sftp: t("Heslo (nebo heslo ke klíči)"), Smb: t("Heslo"), S3: "Secret key" }[now];
-      rows.port.hidden = port.disabled = rows.key.hidden = now !== "Sftp";
+      rows.address.text.textContent = { Sftp: t("Server"), Ftps: t("Server"), Ftp: t("Server"), Smb: t("Cesta (\\\\server\\sdílení)"), S3: t("Adresa (například http://nas:9000)") }[now];
+      rows.user.text.textContent = { Sftp: t("Uživatel"), Ftps: t("Uživatel (prázdné = anonymně)"), Ftp: t("Uživatel (prázdné = anonymně)"), Smb: t("Uživatel (prázdné = přihlášený účet)"), S3: "Access key" }[now];
+      rows.secret.text.textContent = { Sftp: t("Heslo (nebo heslo ke klíči)"), Ftps: t("Heslo"), Ftp: t("Heslo"), Smb: t("Heslo"), S3: "Secret key" }[now];
+      rows.key.hidden = now !== "Sftp";
+      rows.port.hidden = port.disabled = now === "Smb" || now === "S3";
+      plain.hidden = now !== "Ftp";
       rows.region.hidden = now !== "S3";
     };
     update();
     const error = el("div", { className: "alert err", hidden: true });
     error.setAttribute("role", "alert");
-    const content = [error, el("fieldset", { className: "ex-kinds" }, el("legend", {}, t("Typ")), ...kinds), row(t("Název"), name), ...Object.values(rows), remember];
+    const content = [error, el("fieldset", { className: "ex-kinds" }, el("legend", {}, t("Typ")), ...kinds), plain, row(t("Název"), name), ...Object.values(rows), remember];
     // Po chybě se dialog otevře znovu s tím, co už bylo vyplněné.
     while (await ask({ title: server ? t("Upravit připojení") : t("Nové připojení"), content, buttons: [{ label: server ? t("Uložit") : t("Připojit"), value: "ok", kind: "primary", checks: true }, cancel()] }) === "ok") {
       try {
@@ -184,7 +191,7 @@ export class Sidebar {
         if (result.fingerprint) {
           const answer = await ask({
             title: result.changed ? t("Změněný klíč serveru") : t("Neznámý server"),
-            content: [el("p", {}, result.message), el("p", {}, t("Otisk klíče SHA256:"), el("br"), el("code", { className: "ex-fingerprint" }, result.fingerprint)), el("p", {}, t("Pokračuj, jen když otisk odpovídá tvému serveru."))],
+            content: [el("p", {}, result.message), el("p", {}, t("Otisk SHA256:"), el("br"), el("code", { className: "ex-fingerprint" }, result.fingerprint)), el("p", {}, t("Pokračuj, jen když otisk odpovídá tvému serveru."))],
             buttons: [{ label: result.changed ? t("Přijmout nový klíč") : t("Důvěřovat"), value: "ok", kind: result.changed ? "danger" : "primary" }, { ...cancel(), focus: true }]
           });
           if (answer !== "ok") return null;

@@ -18,6 +18,7 @@
   <ItemGroup>
     <Using Include="Xunit" />
     <Compile Include="..\Twinfile.Core.Tests\TestFolder.cs" Link="TestFolder.cs" />
+    <Compile Include="..\Twinfile.Core.Tests\FakeFtp.cs" Link="FakeFtp.cs" />
   </ItemGroup>
 
   <ItemGroup>

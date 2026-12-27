@@ -8,7 +8,7 @@ Správce souborů se dvěma panely po vzoru Total Commanderu a Průzkumníka, ja
 
 - **Dvě rozložení:** Commander (dva panely) a Explorer, přepínají se `Ctrl+L`. K tomu záložky a boční panel s připnutými složkami, vlastními sekcemi, disky a servery.
 - **Archivy jako složky:** ZIP, JAR, NUPKG, TAR, TAR.GZ, TGZ, 7Z a RAR.
-- **Vzdálená úložiště:** SFTP, SMB a S3. `F4` otevře soubor ze serveru v editoru a po každém uložení ho nahraje zpět. Odpojí se tlačítkem Odpojit nebo zavřením poslední záložky serveru.
+- **Vzdálená úložiště:** SFTP, FTPS, FTP, SMB a S3. `F4` otevře soubor ze serveru v editoru a po každém uložení ho nahraje zpět. Odpojí se tlačítkem Odpojit nebo zavřením poslední záložky serveru.
 - **Přetažení do Průzkumníka:** i přímo z archivu nebo ze serveru, soubory se připraví až po puštění.
 - **Porovnání složek:** podle obsahu i data, s hromadným kopírováním a mazáním rozdílů.
 - **Porovnání souborů:** po řádcích, volitelně bez ohledu na mezery.
@@ -81,7 +81,7 @@ Ve složce `publish` vznikne `Twinfile.exe` a vedle něj web: složka `web`, `we
 
 ## Webové rozhraní
 
-`Twinfile Web.cmd` (nebo `./web.ps1`) otevře v prohlížeči správce souborů se dvěma panely nad celým počítačem, síťovými sdíleními i servery SFTP a S3. Má strom s připnutými složkami, nahrávání, stahování a porovnání složek i souborů. Dostane se k němu jen ten, kdo ho spustil. `./web.ps1 -Install` ve vydané verzi ho spouští na pozadí po přihlášení. Na serveru je web zatím jen pro čtení: procházení, náhled, stahování a porovnání vyjmenovaných složek. Nastavení a zabezpečení popisuje [docs/web.md](docs/web.md).
+`Twinfile Web.cmd` (nebo `./web.ps1`) otevře v prohlížeči správce souborů se dvěma panely nad celým počítačem, síťovými sdíleními i servery SFTP, FTP a S3. Má strom s připnutými složkami, nahrávání, stahování a porovnání složek i souborů. Dostane se k němu jen ten, kdo ho spustil. `./web.ps1 -Install` ve vydané verzi ho spouští na pozadí po přihlášení. Na serveru je web zatím jen pro čtení: procházení, náhled, stahování a porovnání vyjmenovaných složek. Nastavení a zabezpečení popisuje [docs/web.md](docs/web.md).
 
 ## Výchozí zkratky
 

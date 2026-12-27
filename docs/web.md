@@ -14,7 +14,7 @@ Otevře v prohlížeči správce se dvěma panely: disky, síťová sdílení (`
 - Porovnání složek (`Ctrl+D`) ukáže u každého souboru, co se s ním stane, a provede to až po potvrzení. Porovnání souborů (`Ctrl+Shift+D`) vezme dva označené, jinak soubor pod kurzorem a stejnojmenný v druhém panelu. Texty porovná po řádcích do 20 MB, u ostatních najde první rozdíl.
 - Skryté soubory (`Ctrl+H`) se standardně neukazují ani neporovnávají, stejně jako v desktopu.
 - Vlastní rychlý přístup: špendlík v adresním řádku, pravé tlačítko na složce nebo „…“ ve stromu připne složku do Rychlého přístupu či vlastní sekce.
-- Servery SFTP, SMB a S3 se přidávají ve stromu u skupiny Servery. Cesta na serveru se píše `Jméno|/složka`, sdílená složka se otevírá přímo jako `\\server\sdílení`. U SFTP se při prvním připojení potvrzuje otisk klíče. Uložená hesla šifruje Windows pro aktuální účet a do prohlížeče se neposílají.
+- Servery SFTP, FTPS, FTP, SMB a S3 se přidávají ve stromu u skupiny Servery. Cesta na serveru se píše `Jméno|/složka`, sdílená složka se otevírá přímo jako `\\server\sdílení`. U SFTP se při prvním připojení potvrzuje otisk klíče, u FTPS otisk certifikátu, když za něj neručí známá autorita. Uložená hesla šifruje Windows pro aktuální účet a do prohlížeče se neposílají.
 - Server odpojí tlačítko vedle cesty nebo Odpojit v nabídce serveru; panely se vrátí do domovské složky. Když se serverem zrovna něco pracuje, web se nejdřív zeptá. Zavření stránky v prohlížeči server neodpojí.
 - Připnuté složky, sekce a servery z desktopu jsou vidět i tady, ale upravují se v desktopu. Co přidáš na webu, je v `%APPDATA%\Twinfile\web.json` a desktop to neukazuje.
 - Jazyk (čeština, angličtina) se přepíná vpravo nahoře a pamatuje si ho prohlížeč.
@@ -24,7 +24,7 @@ Otevře v prohlížeči správce se dvěma panely: disky, síťová sdílení (`
 - Měnit něco jde jen s vlastní hlavičkou `X-Twinfile`, kterou cizí stránka v prohlížeči nepřidá.
 - Smazat natrvalo jde jen po výslovném potvrzení. Koš mají jen pevné disky.
 - Cesta dovnitř archivu se píše `D:\a.zip|/složka`.
-- Chybí: výpis sdílení na samotném `\\server`, Git a štítky. SFTP zatím není vyzkoušené proti skutečnému serveru.
+- Chybí: výpis sdílení na samotném `\\server`, Git a štítky. SFTP a FTP zatím nejsou vyzkoušené proti skutečnému serveru.
 
 ### Spouštění po přihlášení
 

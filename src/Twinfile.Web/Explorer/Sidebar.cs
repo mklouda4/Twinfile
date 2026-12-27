@@ -150,7 +150,7 @@ public sealed class Sidebar
         {
             throw new ExplorerException(L.T("Vyplň adresu serveru."));
         }
-        if (request.Kind == ConnectionKind.Sftp && request.Port is < 1 or > 65535)
+        if (request.Kind is ConnectionKind.Sftp or ConnectionKind.Ftp or ConnectionKind.Ftps && request.Port is < 1 or > 65535)
         {
             throw new ExplorerException(L.T("Port musí být číslo od 1 do 65535."));
         }

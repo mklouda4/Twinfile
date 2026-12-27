@@ -57,8 +57,7 @@ public sealed class Servers(Sidebar sidebar) : IAsyncDisposable
                 sidebar.Trust(profile, fingerprint);
                 profile.HostFingerprint = fingerprint;
             }
-            bool anonymous = profile.PrivateKeyPath != null || (profile.Kind == ConnectionKind.Smb && profile.User == "");
-            if (request.Secret == null && profile.ProtectedSecret == null && !anonymous)
+            if (request.Secret == null && profile.ProtectedSecret == null && !Connections.IsAnonymous(profile))
             {
                 return new ConnectResult(Password: true);
             }

@@ -1886,7 +1886,7 @@ public partial class MainWindow : Window
 			int port = item.Port;
 			string address2 = profile.Address;
 			int port2 = profile.Port;
-			if (address != address2 || port != port2)
+			if (address != address2 || port != port2 || item.Kind != profile.Kind)
 			{
 				profile.HostFingerprint = null;
 			}
@@ -1966,7 +1966,7 @@ public partial class MainWindow : Window
 
 	private async Task ConnectAsync(PanelView panel, ConnectionProfile profile, string? secret)
 	{
-		if (secret == null && profile.ProtectedSecret == null && profile.Kind != ConnectionKind.Smb && !_state.IsConnected(profile))
+		if (secret == null && profile.ProtectedSecret == null && profile.Kind != ConnectionKind.Smb && !(profile.Kind != ConnectionKind.Sftp && Connections.IsAnonymous(profile)) && !_state.IsConnected(profile))
 		{
 			string text = ((profile.PrivateKeyPath != null) ? "" : (await Dialogs.PromptAsync(this, profile.Name, (profile.Kind == ConnectionKind.S3) ? "Secret key" : L.T("Heslo"), "", L.T("Připojit"), selectStem: false, password: true)));
 			secret = text;
@@ -1998,7 +1998,7 @@ public partial class MainWindow : Window
 			}
 			catch (UnknownHostKeyException ex)
 			{
-				if (!(await Dialogs.ConfirmAsync(this, ex.Changed ? L.T("Změněný klíč serveru") : L.T("Neznámý server"), L.F($"{ex.Message}\n\nOtisk klíče SHA256:\n{ex.Fingerprint}\n\nPokračuj, jen když otisk odpovídá tvému serveru."), ex.Changed ? L.T("Přijmout nový klíč") : L.T("Důvěřovat"))))
+				if (!(await Dialogs.ConfirmAsync(this, ex.Changed ? L.T("Změněný klíč serveru") : L.T("Neznámý server"), L.F($"{ex.Message}\n\nOtisk SHA256:\n{ex.Fingerprint}\n\nPokračuj, jen když otisk odpovídá tvému serveru."), ex.Changed ? L.T("Přijmout nový klíč") : L.T("Důvěřovat"))))
 				{
 					throw new OperationCanceledException();
 				}

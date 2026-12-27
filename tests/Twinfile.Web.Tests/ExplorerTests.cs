@@ -586,6 +586,27 @@ public sealed class ExplorerTests : IDisposable
         async Task<bool> Connected() => (await Client().GetFromJsonAsync<JsonElement>("/api/sidebar")).GetProperty("servers")[0].GetProperty("connected").GetBoolean();
     }
 
+    [Fact]
+    public async Task Works_with_an_encrypted_ftp_server()
+    {
+        using Twinfile.Core.Tests.FakeFtp ftp = new(tls: true);
+        ftp.Add("/data/a.txt", "ahoj");
+        await Post("server", new { name = "Web", kind = "Ftps", address = "127.0.0.1", port = ftp.Port, user = "test" });
+        Assert.True((await Post("server/connect", new { name = "Web" })).GetProperty("password").GetBoolean());
+
+        JsonElement unknown = await Post("server/connect", new { name = "Web", secret = "test" });
+        Assert.Equal(ftp.Fingerprint, unknown.GetProperty("fingerprint").GetString());
+        Assert.Equal("Web|/", (await Post("server/connect", new { name = "Web", secret = "test", fingerprint = ftp.Fingerprint })).GetProperty("path").GetString());
+
+        Assert.Equal(["a.txt"], Names(await List("Web|/data")));
+        await Wait((await Post("copy", new { paths = new[] { _t["a/x.txt"] }, target = "Web|/data", move = false })).GetProperty("id").GetInt32(), s => s is not ("running" or "asking"));
+        Assert.True(ftp.Files.ContainsKey("/data/x.txt"));
+
+        await Post("server/disconnect", new { name = "Web" });
+        // Potvrzený otisk si web pamatuje.
+        Assert.Equal("Web|/", (await Post("server/connect", new { name = "Web", secret = "test" })).GetProperty("path").GetString());
+    }
+
     /// <summary>Na serveru může být v jménu zpětné lomítko; při rozbalení na Windows by soubor skončil mimo cílovou složku.</summary>
     [Fact]
     public async Task Zip_leaves_out_names_that_could_escape_the_folder()
