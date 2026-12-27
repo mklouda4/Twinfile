@@ -189,6 +189,15 @@ public sealed class ExplorerTests : IDisposable
     }
 
     [Fact]
+    public async Task Measures_a_folder()
+    {
+        JsonElement size = await Client().GetFromJsonAsync<JsonElement>("/api/size?path=" + Uri.EscapeDataString(_t["a"]));
+        Assert.Equal(3, size.GetProperty("bytes").GetInt64());
+        Assert.False(size.GetProperty("partial").GetBoolean());
+        Assert.Equal(HttpStatusCode.BadRequest, (await Client().GetAsync("/api/size?path=" + Uri.EscapeDataString("Server|/x"))).StatusCode);
+    }
+
+    [Fact]
     public async Task Copy_into_same_folder_asks_first()
     {
         JsonElement answer = await Post("copy", new { paths = new[] { _t["a/x.txt"] }, target = _t["a"], move = false });
@@ -707,10 +716,11 @@ public sealed class ExplorerTests : IDisposable
     public async Task Command_stops_when_the_page_goes_away()
     {
         string path = _t["a"];
+        bool windows = OperatingSystem.IsWindows();
         using CancellationTokenSource page = new();
         HttpRequestMessage request = new(HttpMethod.Post, "/api/shell")
         {
-            Content = JsonContent.Create(new { path, command = OperatingSystem.IsWindows() ? "echo start & ping -n 3 127.0.0.1 >nul & echo x> hotovo.txt" : "echo start; sleep 2; echo x> hotovo.txt" })
+            Content = JsonContent.Create(new { path, command = windows ? "echo start & ping -n 60 127.0.0.1 >bezi.txt & echo x> hotovo.txt" : "echo start; sleep 2; echo x> hotovo.txt" })
         };
         HttpResponseMessage response = await Client().SendAsync(request, HttpCompletionOption.ResponseHeadersRead, page.Token);
         using (Stream stream = await response.Content.ReadAsStreamAsync(page.Token))
@@ -719,7 +729,23 @@ public sealed class ExplorerTests : IDisposable
             await page.CancelAsync();
         }
         response.Dispose();
-        await Task.Delay(TimeSpan.FromSeconds(3.5));
+        if (windows)
+        {
+            // Dokud příkaz běží, drží bezi.txt otevřený. Pomalý počítač ho může ukončovat i pár sekund, sám by ale běžel minutu.
+            for (int i = 0; ; i++)
+            {
+                try
+                {
+                    File.Delete(Path.Combine(path, "bezi.txt"));
+                    break;
+                }
+                catch (IOException) when (i < 300)
+                {
+                    await Task.Delay(100);
+                }
+            }
+        }
+        await Task.Delay(TimeSpan.FromSeconds(windows ? 0.5 : 3.5));
         Assert.False(File.Exists(Path.Combine(path, "hotovo.txt")));
     }
 

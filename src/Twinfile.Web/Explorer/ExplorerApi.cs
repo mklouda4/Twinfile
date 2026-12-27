@@ -128,6 +128,17 @@ public static class ExplorerApi
             };
         });
 
+        api.MapGet("/size", async (string? path, Places places, CancellationToken ct) =>
+        {
+            Location folder = places.Parse(path);
+            if (folder.FileSystem is not LocalFileSystem && folder.FileSystem.ArchivePath == null)
+            {
+                throw new ExplorerException(L.T("Na serveru se velikost složek nepočítá."));
+            }
+            FolderTotal total = await FolderSize.MeasureAsync(folder.FileSystem, [new FileEntry("", folder.Path, true, 0, default)], null, ct);
+            return new { bytes = total.Bytes, partial = total.Unreadable > 0 };
+        });
+
         api.MapGet("/folders", async (string? path, Places places, CancellationToken ct) =>
         {
             Location location = places.Parse(path);

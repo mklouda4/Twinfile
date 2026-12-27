@@ -41,6 +41,9 @@ class Panel extends VirtualList {
     this.sort = saved.panels?.[index]?.sort ?? { key: "name", desc: false };
     this.path = "";
     this.request = 0;
+    this.sizes = new Map();
+    this.measured = new Set();
+    this.measuring = null;
 
     node.addEventListener("focusin", () => activate(this));
     node.addEventListener("pointerdown", () => activate(this));
@@ -79,7 +82,50 @@ class Panel extends VirtualList {
 
   key(item) { return item.name; }
   canMark(item) { return !item.up; }
-  changed() { this.describe(); }
+  changed() { this.measureMarked(); this.describe(); }
+
+  // Velikost složky se spočítá, až když ji uživatel označí. Po odznačení a novém označení znovu.
+  nextToMeasure() {
+    return this.marked.size && !sidebar?.serverOf(this.path) ? this.items.find(i => i.dir && !i.up && !i.link && this.marked.has(i.name) && !this.measured.has(i.name)) : undefined;
+  }
+
+  measureMarked() {
+    for (const name of this.measured) if (!this.marked.has(name)) this.measured.delete(name);
+    if (!this.measuring) this.measureNext();
+    else if (!this.marked.has(this.measuring.name) || this.measuring.path !== this.path) this.measuring.stop.abort();
+  }
+
+  async measureNext() {
+    for (let item; (item = this.nextToMeasure());) {
+      const { path } = this;
+      const { stop } = this.measuring = { name: item.name, path, stop: new AbortController() };
+      this.showSize(item.name);
+      let total = null;
+      try { total = await api("size?path=" + encodeURIComponent(this.full(item)), undefined, { signal: stop.signal }); } catch { /* zrušeno, nebo složka mezitím zmizela */ }
+      this.measuring = null;
+      if (path !== this.path) continue;
+      if (total) this.sizes.set(item.name, total);
+      if (!stop.signal.aborted) this.measured.add(item.name);
+      this.showSize(item.name);
+      this.describe();
+    }
+  }
+
+  sizeOf(item) { return item.dir ? this.sizes.get(item.name)?.bytes ?? 0 : item.size; }
+
+  sizeText(item) {
+    if (!item.dir) return size(item.size);
+    const total = this.sizes.get(item.name);
+    return total ? (total.partial ? "≥ " : "") + size(total.bytes) : this.measuring?.name === item.name && this.measuring.path === this.path ? "…" : "";
+  }
+
+  showSize(name) {
+    const index = this.items.findIndex(i => i.name === name);
+    const row = this.drawn.get(index);
+    if (!row) return;
+    row.querySelector(".ex-size").textContent = this.sizeText(this.items[index]);
+    this.describeRow(row, this.items[index]);
+  }
 
   /** Přepne klikací cestu na psaní a zpátky. */
   edit(on) {
@@ -108,6 +154,9 @@ class Panel extends VirtualList {
       const data = await api("list?path=" + encodeURIComponent(path));
       if (request !== this.request) return false;
       const same = data.path === this.path;
+      if (!same) { this.sizes.clear(); this.measured.clear(); }
+      const before = new Map(this.items.map(i => [i.name, i.time]));
+      for (const i of data.items) if (before.get(i.name) !== i.time) this.measured.delete(i.name);
       Object.assign(this, { path: data.path, parent: data.parent, separator: data.separator, canWrite: data.canWrite, recycle: data.recycle });
       this.input.value = data.path;
       this.showParts(data.parts);
@@ -182,11 +231,16 @@ class Panel extends VirtualList {
     row.dataset.git = state;
     row.querySelector(".git-mark")?.remove();
     if (state) row.querySelector(".ex-name").after(stateMark(state, item.dir));
+    this.describeRow(row, item);
+  }
+
+  describeRow(row, item) {
+    const state = row.dataset.git;
     row.setAttribute("aria-label", this.label(item) + (state ? `, git: ${stateName(state)}` : ""));
   }
 
   label(item) {
-    return item.up ? t("O složku výš") : `${item.name}, ${item.dir ? t("složka") : size(item.size)}, ${time(item.time)}`;
+    return item.up ? t("O složku výš") : `${item.name}, ${[item.dir && t("složka"), this.sizeText(item)].filter(Boolean).join(", ")}, ${time(item.time)}`;
   }
 
   refresh(select) { return this.path ? this.open(this.path, select) : Promise.resolve(false); }
@@ -200,7 +254,7 @@ class Panel extends VirtualList {
 
   order() {
     const { key, desc } = this.sort;
-    const by = key === "size" ? (a, b) => a.size - b.size : key === "time" ? (a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0) : () => 0;
+    const by = key === "size" ? (a, b) => this.sizeOf(a) - this.sizeOf(b) : key === "time" ? (a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0) : () => 0;
     const names = (a, b) => collator.compare(a.name, b.name);
     const files = this.items.filter(i => !i.up);
     files.sort((a, b) => (b.dir - a.dir) || (desc ? -1 : 1) * (by(a, b) || names(a, b)));
@@ -229,7 +283,7 @@ class Panel extends VirtualList {
     const kind = item.up ? "arrow-up" : item.dir ? "folder" : item.archive ? "archive" : "file";
     row.setAttribute("aria-label", this.label(item));
     row.append(el("span", { className: "ex-icon" }, icon(kind)), el("span", { className: "ex-name", title: item.name }, item.name),
-      el("span", { className: "ex-size" }, item.dir ? "" : size(item.size)), el("span", { className: "ex-time" }, item.time ? time(item.time) : ""));
+      el("span", { className: "ex-size" }, item.up ? "" : this.sizeText(item)), el("span", { className: "ex-time" }, item.time ? time(item.time) : ""));
     return row;
   }
 
@@ -237,8 +291,8 @@ class Panel extends VirtualList {
     const files = this.items.filter(i => !i.up);
     const selected = files.filter(i => this.marked.has(i.name));
     const list = selected.length ? selected : files;
-    const bytes = list.reduce((sum, i) => sum + i.size, 0);
-    this.status.textContent = (selected.length ? t("Označeno {0} z {1}", number(selected.length), number(files.length)) : itemCount(files.length)) + `, ${size(bytes)}`
+    const bytes = list.reduce((sum, i) => sum + (selected.length ? this.sizeOf(i) : i.size), 0);
+    this.status.textContent = (selected.length ? t("Označeno {0} z {1}", number(selected.length), number(files.length)) : itemCount(files.length)) + `, ${size(bytes)}` + (selected.length && this.nextToMeasure() ? " …" : "")
       + (this.canWrite === false ? t(", jen pro čtení") : "");
   }
 

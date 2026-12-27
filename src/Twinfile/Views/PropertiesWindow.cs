@@ -11,6 +11,7 @@ using Avalonia.Media;
 using Twinfile.App.Services;
 using Twinfile.Core.FileSystems;
 using Twinfile.Core.Localization;
+using Twinfile.Core.Operations;
 
 namespace Twinfile.App.Views;
 
@@ -95,47 +96,16 @@ public sealed class PropertiesWindow : Window
 			closed.Cancel();
 		};
 		window.Show(owner);
-		long bytes = 0L;
-		int files = 0;
-		int unreadable = 0;
-		Stack<FileEntry> pending = new Stack<FileEntry>(entries);
 		try
 		{
-			while (pending.TryPop(out FileEntry? result))
-			{
-				if (!result.IsDirectory)
-				{
-					bytes += result.Size;
-					files++;
-				}
-				else
-				{
-					if (result.IsLink)
-					{
-						continue;
-					}
-					Report(done: false);
-					try
-					{
-						foreach (FileEntry item in await fs.ListAsync(result.Path, closed.Token))
-						{
-							pending.Push(item);
-						}
-					}
-					catch (Exception ex) when (!(ex is OperationCanceledException))
-					{
-						unreadable++;
-					}
-				}
-			}
-			Report(done: true);
+			Report(await FolderSize.MeasureAsync(fs, entries, new Progress<FolderTotal>(total => Report(total, done: false)), closed.Token), done: true);
 		}
 		catch (OperationCanceledException)
 		{
 		}
-		void Report(bool done)
+		void Report(FolderTotal total, bool done)
 		{
-			window.SizeText.Text = Format.Size(bytes) + " (" + bytes.ToString("#,0", Format.Culture) + " B)" + (entries.Any((FileEntry e) => e.IsDirectory) ? ("\n" + Format.Files(files)) : "") + ((unreadable > 0) ? ("\n" + L.F($"Nejde přečíst složek: {unreadable}")) : "") + (done ? "" : " …");
+			window.SizeText.Text = Format.Size(total.Bytes) + " (" + total.Bytes.ToString("#,0", Format.Culture) + " B)" + (entries.Any((FileEntry e) => e.IsDirectory) ? ("\n" + Format.Files(total.Files)) : "") + ((total.Unreadable > 0) ? ("\n" + L.F($"Nejde přečíst složek: {total.Unreadable}")) : "") + (done ? "" : " …");
 		}
 	}
 }

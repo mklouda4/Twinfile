@@ -20,6 +20,7 @@ Texty v UI jsou česky přímo v kódu (`L.T("…")`, v XAML `{s:T '…'}`), ang
 - Aplikace běží jen jednou (`SingleInstance`), další spuštění předá složku přes pojmenovanou rouru.
 - Terminál na serveru (`SshShell`, `SshPty`) má vlastní spojení se stejným přihlášením jako SFTP. `AttachConnection` jde volat až po `TemplateApplied`.
 - Kopírování na místním disku dělá Windows (`NativeCopy`), malé soubory jdou souběžně. Dotaz na konflikt smí být otevřený jen jeden. Kopie do stejné složky (`CopyEngine.DuplicatesAsync`) se dělá až po potvrzení v UI.
+- Velikost složky (`FolderSize`) se počítá na pozadí, až když ji uživatel označí, a jen na disku a v archivu. Na serveru by to byl výpis každé podsložky, tam ji ukážou jen Vlastnosti na desktopu.
 - Proměnná `TWINFILE_DATA` spustí samostatnou instanci s vlastním nastavením, hodí se pro měření a zkoušky.
 - SSH.NET v zadané cestě rozbalí odkazy, takže `DeleteFileAsync` i `RenameFileAsync` zasáhnou cíl odkazu. Odkaz se proto maže a přejmenovává přes položku z výpisu složky (`SftpFileSystem.FindListedAsync`).
 - Server se odpojí, když ho nikdo nepoužívá (`MainWindow.ReleaseServersAsync`, na webu tlačítkem přes `Servers.DisconnectAsync`). Každá nová úloha proto musí v `JobList.RunAsync` / `Jobs.Start` uvést souborové systémy, se kterými pracuje, a okno nad složkou `IServerWindow`.
@@ -48,6 +49,7 @@ Texty v UI jsou česky přímo v kódu (`L.T("…")`, v XAML `{s:T '…'}`), ang
 - Nainstalovaná verze je v `C:\PROGRAMY\Twinfile`, předchozí se nechává vedle jako záloha.
 
 ## Požadavky uživatele
+- **Jednoduchost má přednost.** Nepřidávej funkce, které většina lidí nepoužije (hromadné přejmenování zatím ne), ani nastavení, když stačí rozumné výchozí chování. Nový nápad nejdřív navrhni.
 - Důvod vzniku: Průzkumník je pomalý, Total Commander zastaralý a placený.
 - Hlavní je rychlost i na velkých složkách a náhled velkých souborů jako v TC.
 - Přepínatelné rozložení Commander / Explorer; v Commanderu zapínatelný rychlý přístup a strom PC.

@@ -52,6 +52,7 @@
   "Kopírovat {0} do\n{1}": "Copy {0} to\n{1}",
   "Kopírovat {0} do stejné složky?": "Copy {0} to the same folder?",
   "Kopie dostane nové jméno, původní zůstane beze změny.": "The copy gets a new name, the original stays unchanged.",
+  "Na serveru se velikost složek nepočítá.": "Folder sizes aren't calculated on a server.",
   "Vytvořit kopii": "Create copy",
   " - kopie": " - copy",
   "Kopíruji {0} → {1}": "Copying {0} → {1}",

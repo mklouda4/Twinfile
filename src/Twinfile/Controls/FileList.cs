@@ -227,7 +227,7 @@ public sealed class FileList : RowCanvas
 		{
 			Text(g, Path.GetExtension(entry.Name).TrimStart('.'), new Rect(columns.Extension, r.Y, ExtensionWidth - 8.0, r.Height), Colors.Muted);
 		}
-		Text(g, entry.IsDirectory ? "" : Format.Size(entry.Size), new Rect(columns.Size, r.Y, SizeWidth - 8.0, r.Height), Colors.Muted, right: true);
+		Text(g, entry.IsDirectory ? tab.FolderSizeText(entry) : Format.Size(entry.Size), new Rect(columns.Size, r.Y, SizeWidth - 8.0, r.Height), Colors.Muted, right: true);
 		if (Bounds.Width - columns.Date > 20.0)
 		{
 			Text(g, Format.Date(entry.ModifiedUtc), new Rect(columns.Date + 8.0, r.Y, DateWidth - 8.0, r.Height), Colors.Muted);

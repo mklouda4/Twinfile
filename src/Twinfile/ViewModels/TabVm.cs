@@ -1,6 +1,7 @@
 using System;
 using System.CodeDom.Compiler;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
@@ -14,6 +15,7 @@ using Twinfile.App.Services;
 using Twinfile.Core.FileSystems;
 using Twinfile.Core.Git;
 using Twinfile.Core.Localization;
+using Twinfile.Core.Operations;
 using Twinfile.Core.Storage;
 
 namespace Twinfile.App.ViewModels;
@@ -35,6 +37,16 @@ public sealed partial class TabVm : ObservableObject, IDisposable
 	private CancellationTokenSource _loading = new CancellationTokenSource();
 
 	private FileSystemWatcher? _watcher;
+
+	/// <summary>Spočítané velikosti složek podle jména. Řadí se podle nich mimo hlavní vlákno, proto neměnný.</summary>
+	private ImmutableDictionary<string, FolderTotal> _sizes = ImmutableDictionary<string, FolderTotal>.Empty;
+
+	/// <summary>Označené složky, které už mají spočítáno. Po odznačení a novém označení se počítá znovu.</summary>
+	private readonly HashSet<string> _measured = new HashSet<string>();
+
+	private string? _measuring;
+
+	private CancellationTokenSource _measureStop = new CancellationTokenSource();
 
 	private FileEntry[] _all = Array.Empty<FileEntry>();
 
@@ -258,6 +270,8 @@ public sealed partial class TabVm : ObservableObject, IDisposable
 			}
 			onSuccess?.Invoke();
 			Error = null;
+			Dictionary<string, DateTime> before = sameFolder && _measured.Count > 0 ? _all.Where(e => _measured.Contains(e.Name)).ToDictionary(e => e.Name, e => e.ModifiedUtc) : [];
+			List<string> changed = before.Count == 0 ? [] : all.Where(e => before.TryGetValue(e.Name, out DateTime modified) && modified != e.ModifiedUtc).Select(e => e.Name).ToList();
 			_all = all;
 			_sorted = sorted;
 			LoadTime = elapsed;
@@ -266,6 +280,9 @@ public sealed partial class TabVm : ObservableObject, IDisposable
 			{
 				Place = place;
 				Selected.Clear();
+				_sizes = _sizes.Clear();
+				_measured.Clear();
+				_measureStop.Cancel();
 				Cursor = 0;
 				Scroll = 0.0;
 				if (Filter != "")
@@ -278,6 +295,7 @@ public sealed partial class TabVm : ObservableObject, IDisposable
 			else
 			{
 				Selected.IntersectWith(all.Select((FileEntry e) => e.Name));
+				_measured.ExceptWith(changed);
 			}
 			ApplyFilter(select);
 			Watch();
@@ -374,6 +392,7 @@ public sealed partial class TabVm : ObservableObject, IDisposable
 	{
 		int direction = Descending ? -1 : 1;
 		SortColumn column = Sort;
+		ImmutableDictionary<string, FolderTotal> sizes = _sizes;
 		(FileEntry Entry, byte[] Key)[] rows = new (FileEntry, byte[])[items.Length];
 		if (items.Length < 2000)
 		{
@@ -397,7 +416,7 @@ public sealed partial class TabVm : ObservableObject, IDisposable
 			}
 			int order = column switch
 			{
-				SortColumn.Size => a.Size.CompareTo(b.Size),
+				SortColumn.Size => SizeOf(a, sizes).CompareTo(SizeOf(b, sizes)),
 				SortColumn.Date => a.ModifiedUtc.CompareTo(b.ModifiedUtc),
 				SortColumn.Extension when !a.IsDirectory => string.Compare(Path.GetExtension(a.Name), Path.GetExtension(b.Name), StringComparison.OrdinalIgnoreCase),
 				_ => 0
@@ -441,12 +460,80 @@ public sealed partial class TabVm : ObservableObject, IDisposable
 			}
 		}
 		Cursor = Math.Clamp(Cursor, 0, Math.Max(0, Rows.Length - 1));
+		MeasureSelected();
 		UpdateStatus();
 		RowsChanged?.Invoke();
 	}
 
+	private static long SizeOf(FileEntry entry, ImmutableDictionary<string, FolderTotal> sizes)
+	{
+		return entry.IsDirectory ? sizes.GetValueOrDefault(entry.Name)?.Bytes ?? 0 : entry.Size;
+	}
+
+	/// <summary>Velikost složky do seznamu, „…“ během počítání a nic, dokud ji uživatel neoznačí.</summary>
+	public string FolderSizeText(FileEntry folder)
+	{
+		return _sizes.TryGetValue(folder.Name, out FolderTotal? total) ? (total.Unreadable > 0 ? "≥ " : "") + Format.Size(total.Bytes)
+			: _measuring == folder.Name ? "…" : "";
+	}
+
+	private void MeasureSelected()
+	{
+		_measured.IntersectWith(Selected);
+		if (_measuring == null)
+		{
+			_ = MeasureAsync();
+		}
+		else if (!Selected.Contains(_measuring))
+		{
+			_measureStop.Cancel();
+		}
+	}
+
+	/// <summary>Na serveru by to znamenalo výpis každé složky zvlášť, tam velikost ukážou jen Vlastnosti.</summary>
+	private FileEntry? NextToMeasure()
+	{
+		return Selected.Count == 0 || IsOnServer ? null : Rows.FirstOrDefault(r => r.IsDirectory && !r.IsLink && Selected.Contains(r.Name) && !_measured.Contains(r.Name));
+	}
+
+	private async Task MeasureAsync()
+	{
+		bool wait = true;
+		while (NextToMeasure() is { } folder)
+		{
+			using CancellationTokenSource stop = new CancellationTokenSource();
+			_measureStop = stop;
+			_measuring = folder.Name;
+			try
+			{
+				if (wait)
+				{
+					// Při procházení šipkami se výběr hned mění, disk se kvůli tomu číst nemusí.
+					await Task.Delay(250, stop.Token);
+				}
+				FolderTotal total = await FolderSize.MeasureAsync(FileSystem, [folder], null, stop.Token);
+				stop.Token.ThrowIfCancellationRequested();
+				_sizes = _sizes.SetItem(folder.Name, total);
+				_measured.Add(folder.Name);
+				wait = false;
+			}
+			catch (OperationCanceledException)
+			{
+				wait = true;
+			}
+			finally
+			{
+				_measuring = null;
+				_measureStop = new CancellationTokenSource();
+			}
+			UpdateStatus();
+			Repaint?.Invoke();
+		}
+	}
+
 	public void SelectionChanged()
 	{
+		MeasureSelected();
 		UpdateStatus();
 		Repaint?.Invoke();
 	}
@@ -461,7 +548,7 @@ public sealed partial class TabVm : ObservableObject, IDisposable
 		if (Selected.Count > 0)
 		{
 			List<FileEntry> selected = Rows.Where((FileEntry r) => Selected.Contains(r.Name)).ToList();
-			Status = L.F($"Vybráno {selected.Count:#,0} z {Rows.Length:#,0} · {Format.Size(selected.Sum((FileEntry r) => r.Size))}");
+			Status = L.F($"Vybráno {selected.Count:#,0} z {Rows.Length:#,0} · {Format.Size(selected.Sum((FileEntry r) => SizeOf(r, _sizes)))}") + (NextToMeasure() is null ? "" : " …");
 			return;
 		}
 		Status = Format.Items(Rows.Length) + " · " + Format.Size(Rows.Sum((FileEntry r) => r.Size)) + ((Filter == "") ? "" : (" " + L.F($"(z celkem {_all.Length:#,0})"))) + L.F($" · načteno za {LoadTime:#,0} ms");
@@ -470,6 +557,8 @@ public sealed partial class TabVm : ObservableObject, IDisposable
 	public void Dispose()
 	{
 		_loading.Cancel();
+		Selected.Clear();
+		_measureStop.Cancel();
 		_watcher?.Dispose();
 		_watcher = null;
 		_reloadTimer.Stop();
