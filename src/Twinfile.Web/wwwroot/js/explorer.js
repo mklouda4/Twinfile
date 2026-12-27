@@ -42,8 +42,10 @@ class Panel extends VirtualList {
     this.path = "";
     this.request = 0;
     this.sizes = new Map();
-    this.measured = new Set();
+    this.measured = new Map(); // jméno → datum změny, pro které velikost platí
+    this.lastMarked = new Set();
     this.measuring = null;
+    this.measureAll = false;
 
     node.addEventListener("focusin", () => activate(this));
     node.addEventListener("pointerdown", () => activate(this));
@@ -59,7 +61,7 @@ class Panel extends VirtualList {
     });
     new ResizeObserver(() => this.crumbs.scrollLeft = this.crumbs.scrollWidth).observe(this.crumbs);
     node.querySelector("[data-up]").addEventListener("click", () => this.up());
-    node.querySelector("[data-refresh]").addEventListener("click", () => this.refresh());
+    node.querySelector("[data-refresh]").addEventListener("click", () => this.reload());
     this.gitButton = node.querySelector(".ex-git");
     this.gitButton.addEventListener("click", () => this.openGit());
     this.leaveButton = node.querySelector("[data-disconnect]");
@@ -82,20 +84,28 @@ class Panel extends VirtualList {
 
   key(item) { return item.name; }
   canMark(item) { return !item.up; }
-  changed() { this.measureMarked(); this.describe(); }
+  changed() { this.measureFolders(); this.describe(); }
 
-  // Velikost složky se spočítá, až když ji uživatel označí. Po odznačení a novém označení znovu.
+  // Velikosti složek se počítají samy, nebo (na síti, v archivu a když je to vypnuté) až po označení. Po novém označení znovu.
+  needsMeasuring(item) { return item.dir && !item.up && !item.link && this.measured.get(item.name) !== item.time && !sidebar?.serverOf(this.path); }
+
   nextToMeasure() {
-    return this.marked.size && !sidebar?.serverOf(this.path) ? this.items.find(i => i.dir && !i.up && !i.link && this.marked.has(i.name) && !this.measured.has(i.name)) : undefined;
+    const all = this.measureAll && this.node.offsetParent !== null;
+    return (this.marked.size ? this.items.find(i => this.marked.has(i.name) && this.needsMeasuring(i)) : undefined)
+      ?? (all ? this.items.find(i => this.needsMeasuring(i)) : undefined);
   }
 
-  measureMarked() {
-    for (const name of this.measured) if (!this.marked.has(name)) this.measured.delete(name);
-    if (!this.measuring) this.measureNext();
-    else if (!this.marked.has(this.measuring.name) || this.measuring.path !== this.path) this.measuring.stop.abort();
+  measureFolders() {
+    for (const name of this.marked) if (!this.lastMarked.has(name)) this.measured.delete(name);
+    this.lastMarked = new Set(this.marked);
+    if (!this.measuring) { this.measureNext(); return; }
+    const { name, path, stop } = this.measuring;
+    // Označená složka nečeká, až se dopočítá jiná.
+    if (path !== this.path || !this.marked.has(name) && (!this.measureAll || this.marked.size && this.marked.has(this.nextToMeasure()?.name))) stop.abort();
   }
 
   async measureNext() {
+    let news = false;
     for (let item; (item = this.nextToMeasure());) {
       const { path } = this;
       const { stop } = this.measuring = { name: item.name, path, stop: new AbortController() };
@@ -104,10 +114,20 @@ class Panel extends VirtualList {
       try { total = await api("size?path=" + encodeURIComponent(this.full(item)), undefined, { signal: stop.signal }); } catch { /* zrušeno, nebo složka mezitím zmizela */ }
       this.measuring = null;
       if (path !== this.path) continue;
-      if (total) this.sizes.set(item.name, total);
-      if (!stop.signal.aborted) this.measured.add(item.name);
+      if (!stop.signal.aborted) {
+        if (total) this.sizes.set(item.name, total);
+        this.measured.set(item.name, item.time);
+        news = true;
+      }
       this.showSize(item.name);
       this.describe();
+    }
+    if (news && this.sort.key === "size") {
+      // Až nakonec, aby řádky během počítání neskákaly.
+      const name = this.items[this.cursor]?.name;
+      this.order();
+      this.cursor = this.anchor = Math.max(0, this.items.findIndex(i => i.name === name));
+      this.draw();
     }
   }
 
@@ -155,8 +175,8 @@ class Panel extends VirtualList {
       if (request !== this.request) return false;
       const same = data.path === this.path;
       if (!same) { this.sizes.clear(); this.measured.clear(); }
-      const before = new Map(this.items.map(i => [i.name, i.time]));
-      for (const i of data.items) if (before.get(i.name) !== i.time) this.measured.delete(i.name);
+      if (this.measureAll && !data.measureAll) { this.sizes.clear(); this.measured.clear(); }
+      this.measureAll = data.measureAll;
       Object.assign(this, { path: data.path, parent: data.parent, separator: data.separator, canWrite: data.canWrite, recycle: data.recycle });
       this.input.value = data.path;
       this.showParts(data.parts);
@@ -243,6 +263,9 @@ class Panel extends VirtualList {
     return item.up ? t("O složku výš") : `${item.name}, ${[item.dir && t("složka"), this.sizeText(item)].filter(Boolean).join(", ")}, ${time(item.time)}`;
   }
 
+  /** Na přání uživatele se znovu spočítají i velikosti složek. */
+  reload() { this.measured.clear(); return this.refresh(); }
+
   refresh(select) { return this.path ? this.open(this.path, select) : Promise.resolve(false); }
 
   up() {
@@ -291,8 +314,8 @@ class Panel extends VirtualList {
     const files = this.items.filter(i => !i.up);
     const selected = files.filter(i => this.marked.has(i.name));
     const list = selected.length ? selected : files;
-    const bytes = list.reduce((sum, i) => sum + (selected.length ? this.sizeOf(i) : i.size), 0);
-    this.status.textContent = (selected.length ? t("Označeno {0} z {1}", number(selected.length), number(files.length)) : itemCount(files.length)) + `, ${size(bytes)}` + (selected.length && this.nextToMeasure() ? " …" : "")
+    const bytes = list.reduce((sum, i) => sum + (selected.length || this.measureAll ? this.sizeOf(i) : i.size), 0);
+    this.status.textContent = (selected.length ? t("Označeno {0} z {1}", number(selected.length), number(files.length)) : itemCount(files.length)) + `, ${size(bytes)}` + (list.some(i => this.needsMeasuring(i)) && (selected.length || this.measureAll) ? " …" : "")
       + (this.canWrite === false ? t(", jen pro čtení") : "");
   }
 
@@ -336,7 +359,7 @@ class Panel extends VirtualList {
     else if (e.key === "Tab" && !e.shiftKey) other().list.focus();
     else if (e.key === " " && !typed) { this.toggle(this.cursor); this.draw(); }
     else if (e.key === "Escape") { this.marked.clear(); this.draw(); }
-    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "r") this.refresh();
+    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "r") this.reload();
     else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey) this.find(e.key);
     else return;
     e.preventDefault();

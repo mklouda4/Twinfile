@@ -194,6 +194,9 @@ public sealed class ExplorerTests : IDisposable
         JsonElement size = await Client().GetFromJsonAsync<JsonElement>("/api/size?path=" + Uri.EscapeDataString(_t["a"]));
         Assert.Equal(3, size.GetProperty("bytes").GetInt64());
         Assert.False(size.GetProperty("partial").GetBoolean());
+        Assert.True((await List(_t["a"])).GetProperty("measureAll").GetBoolean());
+        _t.Write("data/settings.json", "{\"FolderSizes\":false}");
+        Assert.False((await List(_t["a"])).GetProperty("measureAll").GetBoolean());
         Assert.Equal(HttpStatusCode.BadRequest, (await Client().GetAsync("/api/size?path=" + Uri.EscapeDataString("Server|/x"))).StatusCode);
     }
 

@@ -11,7 +11,7 @@ public sealed class ListAndShortcutTests : IDisposable
 
 	public ListAndShortcutTests() => L.Use("cs");
 
-	public void Dispose() => Directory.Delete(_folder, recursive: true);
+	public void Dispose() => TestCleanup.Delete(_folder);
 
 	[Theory]
 	[InlineData("Ctrl+D1", "Ctrl+1")]

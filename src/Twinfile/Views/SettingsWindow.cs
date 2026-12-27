@@ -89,6 +89,7 @@ public partial class SettingsWindow : Window
 		};
 		TypingBox.SelectedIndex = (int)s.Typing;
 		HiddenBox.IsChecked = s.ShowHidden;
+		FolderSizesBox.IsChecked = s.FolderSizes;
 		CommanderSidebarBox.IsChecked = s.CommanderSidebar;
 		ExplorerSidebarBox.IsChecked = s.ExplorerSidebar;
 		QuickBox.IsChecked = s.ShowQuickAccess;
@@ -512,6 +513,7 @@ public partial class SettingsWindow : Window
 		settings.Shortcuts = Shortcuts.All.Where((CommandInfo c) => _shortcuts[c.Id] != c.Default).ToDictionary((CommandInfo c) => c.Id, (CommandInfo c) => _shortcuts[c.Id]);
 		settings.Typing = (TypingMode)TypingBox.SelectedIndex;
 		settings.ShowHidden = HiddenBox.IsChecked == true;
+		settings.FolderSizes = FolderSizesBox.IsChecked == true;
 		settings.CommanderSidebar = CommanderSidebarBox.IsChecked == true;
 		settings.ExplorerSidebar = ExplorerSidebarBox.IsChecked == true;
 		settings.ShowQuickAccess = QuickBox.IsChecked == true;

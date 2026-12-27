@@ -54,6 +54,12 @@ public sealed class LocalFileSystem : IFileSystem, IAsyncDisposable
 		}
 	}
 
+	/// <summary>Pevný disk v tomhle počítači, ne síť ani vyjímatelný disk.</summary>
+	public static bool IsOnFixedDisk(string path)
+	{
+		return !path.StartsWith("\\\\", StringComparison.Ordinal) && Path.GetPathRoot(path) is { Length: > 0 } root && new DriveInfo(root).DriveType == DriveType.Fixed;
+	}
+
 	public string Combine(string directory, string name)
 	{
 		return Path.Combine(directory, name);

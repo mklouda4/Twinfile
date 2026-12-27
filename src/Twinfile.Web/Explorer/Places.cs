@@ -145,8 +145,7 @@ public sealed class Places(Servers servers)
     /// <summary>Stejné pravidlo jako v desktopu: koš mají jen pevné disky.</summary>
     public static bool HasRecycleBin(Location location)
     {
-        return location.FileSystem is LocalFileSystem && RecycleBin.IsSupported && !location.Path.StartsWith(@"\\", StringComparison.Ordinal)
-            && new DriveInfo(Path.GetPathRoot(location.Path)!).DriveType == DriveType.Fixed;
+        return location.FileSystem is LocalFileSystem && RecycleBin.IsSupported && LocalFileSystem.IsOnFixedDisk(location.Path);
     }
 
     /// <summary>Položky ze stejné složky. Kořen disku ani archivu mezi nimi být nemůže.</summary>

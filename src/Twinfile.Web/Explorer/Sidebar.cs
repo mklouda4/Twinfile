@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Twinfile.Core.Localization;
 using Twinfile.Core.Storage;
 
@@ -33,6 +34,10 @@ public sealed class Sidebar
 
         public List<ConnectionProfile> Connections { get; set; } = [];
 
+        /// <summary>Jen z nastavení desktopu, do web.json se nezapisuje.</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? FolderSizes { get; set; }
+
         /// <summary>Otisky serverů, kterým uživatel ve webu uvěřil, podle adresy a portu.</summary>
         public Dictionary<string, string> KnownHosts { get; set; } = [];
     }
@@ -49,6 +54,9 @@ public sealed class Sidebar
         _ownPath = Path.Combine(directory, "web.json");
         _own = JsonStore.Load<Data>(_ownPath);
     }
+
+    /// <summary>Počítat velikosti složek samo, podle nastavení desktopu.</summary>
+    public bool FolderSizes => Desktop().FolderSizes != false;
 
     public SidebarView View()
     {

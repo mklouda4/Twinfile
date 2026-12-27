@@ -25,6 +25,9 @@ public sealed class Settings
 
 	public bool ShowHidden { get; set; }
 
+	/// <summary>Počítat velikosti složek samo. Řídí se tím i web.</summary>
+	public bool FolderSizes { get; set; } = true;
+
 	public List<string> LeftTabs { get; set; } = new List<string>();
 
 	public List<string> RightTabs { get; set; } = new List<string>();

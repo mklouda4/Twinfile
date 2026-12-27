@@ -34,19 +34,7 @@ public sealed class DisconnectTests : IDisposable
 		{
 			tab.Dispose();
 		}
-		// Načítání spuštěné přepnutím záložky může složku ještě chvilku držet.
-		for (int i = 0; ; i++)
-		{
-			try
-			{
-				Directory.Delete(_folder, recursive: true);
-				return;
-			}
-			catch (IOException) when (i < 40)
-			{
-				Thread.Sleep(50);
-			}
-		}
+		TestCleanup.Delete(_folder);
 	}
 
 	private async Task<Location> ConnectAsync() => await _state.ConnectAsync(_profile, "test", CancellationToken.None);

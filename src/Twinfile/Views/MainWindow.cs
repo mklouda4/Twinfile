@@ -180,7 +180,7 @@ public partial class MainWindow : Window
 				await GuardAsync(() => DropAsync(panel, e));
 			});
 		}
-		Title = "Twinfile " + AppInfo.Version;
+		Title = "Twinfile " + AppInfo.Version + (Environment.IsPrivilegedProcess ? " – " + L.T("Administrátor") : "");
 		BuildKeyBar();
 		LayoutButton.Click += (object? _, RoutedEventArgs _) =>
 		{
@@ -1131,7 +1131,7 @@ public partial class MainWindow : Window
 			// Před obnovením záložek ještě žádná není.
 			if (panel.IsVisible && panel.Vm.Tab is { } tab)
 			{
-				await tab.ReloadAsync();
+				await tab.RefreshAsync();
 			}
 		}
 	}
@@ -1347,7 +1347,7 @@ public partial class MainWindow : Window
 			return;
 		}
 		RequireWritable(tab.FileSystem);
-		bool recycle = !permanent && tab.FileSystem is LocalFileSystem && RecycleBin.IsSupported && !tab.Location.Path.StartsWith("\\\\", StringComparison.Ordinal) && new DriveInfo(Path.GetPathRoot(tab.Location.Path)!).DriveType == DriveType.Fixed;
+		bool recycle = !permanent && tab.FileSystem is LocalFileSystem && RecycleBin.IsSupported && LocalFileSystem.IsOnFixedDisk(tab.Location.Path);
 		string what = ((entries.Count == 1) ? ("„" + entries[0].Name + "“") : Format.Items(entries.Count));
 		string question = recycle ? L.F($"Přesunout {what} do koše?") : L.F($"Smazat {what} natrvalo? Tohle nejde vrátit.");
 		bool ask = !recycle || _state.Settings.ConfirmRecycle;

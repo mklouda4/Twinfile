@@ -20,6 +20,13 @@ public sealed partial class PanelVm(AppState state) : ObservableObject
 	[ObservableProperty]
 	public partial TabVm Tab { get; set; } = null!;
 
+	partial void OnTabChanged(TabVm oldValue, TabVm newValue)
+	{
+		// První záložka žádnou předchozí nemá.
+		oldValue?.IsShown = false;
+		newValue.IsShown = true;
+	}
+
 	[ObservableProperty]
 	public partial bool IsActive { get; set; }
 

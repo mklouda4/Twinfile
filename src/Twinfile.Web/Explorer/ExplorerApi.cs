@@ -111,7 +111,7 @@ public static class ExplorerApi
         api.MapPost("/server/connect", (ConnectRequest request, Servers servers, CancellationToken ct) => servers.ConnectAsync(request, ct));
         api.MapPost("/server/disconnect", (DisconnectRequest request, Servers servers, CancellationToken ct) => servers.DisconnectAsync(request, ct));
 
-        api.MapGet("/list", async (string? path, Places places, CancellationToken ct) =>
+        api.MapGet("/list", async (string? path, Places places, Sidebar sidebar, CancellationToken ct) =>
         {
             Location location = places.Parse(path);
             IReadOnlyList<FileEntry> entries = await location.FileSystem.ListAsync(location.Path, ct);
@@ -124,6 +124,7 @@ public static class ExplorerApi
                 separator = local ? Path.DirectorySeparatorChar : '/',
                 canWrite = location.FileSystem.CanWrite,
                 recycle = Places.HasRecycleBin(location),
+                measureAll = local && LocalFileSystem.IsOnFixedDisk(location.Path) && sidebar.FolderSizes,
                 items = entries.Select(e => new ListItem(e.Name, e.IsDirectory, e.Size, e.ModifiedUtc, e.IsHidden, e.IsLink, local && !e.IsDirectory && Archives.TryOpen(e.Path) != null))
             };
         });

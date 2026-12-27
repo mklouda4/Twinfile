@@ -43,6 +43,7 @@
             <TextBlock Text="{s:T 'Psaní písmen v panelu'}" Margin="0,8,0,0" />
             <ComboBox x:Name="TypingBox" MinWidth="240" />
             <CheckBox x:Name="HiddenBox" Content="{s:T 'Zobrazovat skryté soubory'}" Margin="0,10,0,0" />
+            <CheckBox x:Name="FolderSizesBox" Content="{s:T 'Počítat velikosti složek automaticky'}" />
             <CheckBox x:Name="ConfirmCopyBox" Content="{s:T 'Ptát se před kopírováním a přesunem'}" />
             <CheckBox x:Name="ConfirmRecycleBox" Content="{s:T 'Ptát se před smazáním do koše'}" />
             <TextBlock Classes="muted" Text="{s:T 'Trvalé smazání a přepsání souboru se potvrzuje vždycky.'}" TextWrapping="Wrap" />
