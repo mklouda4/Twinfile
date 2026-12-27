@@ -107,6 +107,32 @@ public sealed class ShellTests
 	}
 
 	[Fact]
+	public async Task Output_written_just_before_the_end_is_not_lost()
+	{
+		if (!OperatingSystem.IsWindows())
+		{
+			return;
+		}
+		// Čtení se na prvním řádku zdrží, takže program skončí dřív, než se dočte druhý. Na vytíženém počítači se to stává samo.
+		List<string> lines = [];
+		await Shell.RunAsync(Shell.Build(ShellKind.PowerShell, "'první'; Start-Sleep -Milliseconds 800; 'druhý'", Path.GetTempPath()), (text, _) =>
+		{
+			lock (lines)
+			{
+				lines.Add(text);
+			}
+			if (text == "první")
+			{
+				Thread.Sleep(1200);
+			}
+		}, CancellationToken.None);
+		lock (lines)
+		{
+			Assert.Equal(["první", "druhý"], lines);
+		}
+	}
+
+	[Fact]
 	public void Quotes_and_substitutions_stay_literal()
 	{
 		Assert.Equal("cd -- '/tmp/a'\\''; $(x) `y`'", Shell.ChangeDirectoryCommand(ShellKind.Bash, "/tmp/a'; $(x) `y`"));

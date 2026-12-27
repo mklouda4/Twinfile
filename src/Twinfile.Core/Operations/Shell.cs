@@ -385,7 +385,10 @@ public static partial class Shell
 				}
 				throw;
 			}
-			while (!readers.IsCompleted && last.ElapsedMilliseconds < 400)
+			// Zbytek výstupu se teprve čte. Ticho se počítá až od konce programu, dřív mohl dlouho jen pracovat.
+			// Čeká se jen do ticha, protože výstup může držet otevřený program spuštěný na pozadí.
+			last.Restart();
+			while (!readers.IsCompleted && last.ElapsedMilliseconds < 1000)
 			{
 				await Task.WhenAny(readers, Task.Delay(50, ct));
 			}
