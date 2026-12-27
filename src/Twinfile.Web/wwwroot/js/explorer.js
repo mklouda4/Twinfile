@@ -5,6 +5,7 @@ import { Sidebar } from "./sidebar.js";
 import { attachMenu, openMenu } from "./menu.js";
 import { chosen, dropped, upload } from "./upload.js";
 import { compareFolders, openDiff } from "./compare.js";
+import { CommandLine } from "./shell.js";
 import { gitLabel, gitMenu, stateMark, stateName } from "./git.js";
 
 const root = document.getElementById("explorer");
@@ -19,7 +20,7 @@ let saved = {};
 try { saved = JSON.parse(localStorage.getItem(storageKey)) ?? {}; } catch { /* zakázané nebo poškozené úložiště */ }
 const save = () => {
   try {
-    localStorage.setItem(storageKey, JSON.stringify({ single: root.classList.contains("single"), tree: root.classList.contains("with-tree"), hidden: showHidden, compare: comparing, panels: panels.map(p => ({ path: p.path, sort: p.sort })) }));
+    localStorage.setItem(storageKey, JSON.stringify({ single: root.classList.contains("single"), tree: root.classList.contains("with-tree"), hidden: showHidden, compare: comparing, shell: shell.kind.value, panels: panels.map(p => ({ path: p.path, sort: p.sort })) }));
   } catch { /* příště se začne odznovu */ }
 };
 
@@ -124,7 +125,7 @@ class Panel extends VirtualList {
       this.moveTo(found >= 0 ? found : Math.min(position, this.items.length - 1));
       if (!same) this.showGit(null);
       this.loadGit();
-      if (this === active) follow();
+      if (this === active) { follow(); shell.update(); }
       save();
       return true;
     } catch (e) {
@@ -275,6 +276,7 @@ class Panel extends VirtualList {
   press(e) {
     if (this.navigate(e)) { /* hotovo */ }
     else if (e.altKey) return;
+    else if (e.key === "Enter" && e.ctrlKey) { const item = this.items[this.cursor]; if (item && !item.up) shell.insert(item.name); }
     else if (e.key === "Enter") this.enter();
     else if (e.key === "Backspace") this.up();
     else if (e.key === "Tab" && !e.shiftKey) other().list.focus();
@@ -354,6 +356,15 @@ let typedTimer;
 let dragged = null;
 let active;
 const panels = [...root.querySelectorAll(".ex-panel")].map((node, i) => new Panel(node, i));
+const shell = new CommandLine(root.querySelector(".ex-shell"), {
+  // Svislice je jen v cestách na server a dovnitř archivu.
+  folder: () => active?.path && !active.path.includes("|") ? active.path : null,
+  go: path => active.open(path),
+  done: () => { for (const p of panels) p.refresh(); },
+  leave: () => active.list.focus(),
+  kind: saved.shell,
+  onKind: () => save()
+});
 const other = () => panels.find(p => p !== active);
 
 function activate(panel) {
@@ -361,6 +372,7 @@ function activate(panel) {
   active = panel;
   for (const p of panels) p.node.classList.toggle("active", p === panel);
   follow();
+  shell.update();
 }
 
 // ---------- příkazy ----------
@@ -573,6 +585,7 @@ addEventListener("keydown", e => {
   else if (e.ctrlKey && e.key.toLowerCase() === "b") { e.preventDefault(); commands.tree(); }
   else if (e.ctrlKey && e.key.toLowerCase() === "h") { e.preventDefault(); commands.hidden(); }
   else if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "g") { e.preventDefault(); active.openGit(); }
+  else if (e.ctrlKey && e.key.toLowerCase() === "g") { e.preventDefault(); shell.input.focus(); }
   else if (e.ctrlKey && e.key.toLowerCase() === "d") { e.preventDefault(); e.shiftKey ? commands.compareFiles() : commands.compareFolders(); }
   else if (e.ctrlKey) return;
   else if (keys[e.key]) {

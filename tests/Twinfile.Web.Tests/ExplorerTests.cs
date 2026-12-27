@@ -427,7 +427,7 @@ public sealed class ExplorerTests : IDisposable
             }
             foreach (string text in Regex.Matches(source, "(?<![\\w.])(?:L\\.T|t)\\(@?\"([^\"]*)\"").Select(m => m.Groups[1].Value)
                 .Concat(Regex.Matches(source, "count\\([^\"]*\"([^\"]+)\", \"([^\"]+)\", \"([^\"]+)\"\\)").SelectMany(m => m.Groups.Values.Skip(1).Select(g => g.Value)))
-                .Concat(Regex.Matches(source, "L\\.F\\(\\$\"((?:[^\"{]|\\{[^}]*\\})*)\"").Select(m => { int n = 0; return Regex.Replace(m.Groups[1].Value, "\\{[^}]*\\}", _ => $"{{{n++}}}"); })))
+                .Concat(Regex.Matches(source, "L\\.F\\(\\$\"((?:[^\"{]|\\{[^}]*\\})*)\"").Select(m => { int n = 0; return Regex.Replace(m.Groups[1].Value, "\\{[^}:]*(:[^}]*)?\\}", v => $"{{{n++}{v.Groups[1].Value}}}"); })))
             {
                 found++;
                 if (!english.ContainsKey(text))
@@ -664,6 +664,51 @@ public sealed class ExplorerTests : IDisposable
             process.WaitForExit();
             Assert.Equal(0, process.ExitCode);
         }
+    }
+
+    [Fact]
+    public async Task Command_runs_in_the_folder_and_streams_its_output()
+    {
+        string path = _t["a"];
+        string output = await Command(path, OperatingSystem.IsWindows() ? "echo žluť> nový.txt & type nový.txt & echo chyba>&2 & exit /b 3" : "echo žluť> nový.txt; cat nový.txt; echo chyba >&2; exit 3");
+        JsonElement[] lines = [.. output.Split('\n', StringSplitOptions.RemoveEmptyEntries).SelectMany(b => JsonDocument.Parse(b).RootElement.EnumerateArray())];
+        Assert.Contains(lines, l => l[0].GetInt32() == 0 && l[1].GetString()!.Trim() == "žluť");
+        Assert.Contains(lines, l => l[0].GetInt32() == 1 && l[1].GetString()!.Trim() == "chyba");
+        Assert.Equal(2, lines[^1][0].GetInt32());
+        Assert.Contains("3", lines[^1][1].GetString());
+        Assert.True(File.Exists(Path.Combine(path, "nový.txt")));
+
+        Assert.Equal(_t.Root, (await Post("shell", new { path, command = "cd .." })).GetProperty("go").GetString());
+        await Post("shell", new { path = _t["neexistuje"], command = "echo x" }, HttpStatusCode.BadRequest);
+        await Post("shell", new { path = "Server|/složka", command = "echo x" }, HttpStatusCode.BadRequest);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Client(header: false).PostAsJsonAsync("/api/shell", new { path, command = "echo x" })).StatusCode);
+
+        async Task<string> Command(string folder, string command)
+        {
+            HttpResponseMessage response = await Client().PostAsJsonAsync("/api/shell", new { path = folder, command });
+            Assert.Equal("application/x-ndjson", response.Content.Headers.ContentType?.MediaType);
+            return await response.Content.ReadAsStringAsync();
+        }
+    }
+
+    [Fact]
+    public async Task Command_stops_when_the_page_goes_away()
+    {
+        string path = _t["a"];
+        using CancellationTokenSource page = new();
+        HttpRequestMessage request = new(HttpMethod.Post, "/api/shell")
+        {
+            Content = JsonContent.Create(new { path, command = OperatingSystem.IsWindows() ? "echo start & ping -n 3 127.0.0.1 >nul & echo x> hotovo.txt" : "echo start; sleep 2; echo x> hotovo.txt" })
+        };
+        HttpResponseMessage response = await Client().SendAsync(request, HttpCompletionOption.ResponseHeadersRead, page.Token);
+        using (Stream stream = await response.Content.ReadAsStreamAsync(page.Token))
+        {
+            Assert.True(await stream.ReadAsync(new byte[100], page.Token) > 0);
+            await page.CancelAsync();
+        }
+        response.Dispose();
+        await Task.Delay(TimeSpan.FromSeconds(3.5));
+        Assert.False(File.Exists(Path.Combine(path, "hotovo.txt")));
     }
 
     [Fact]

@@ -36,4 +36,23 @@ public sealed class ShellTests
 	{
 		Assert.Equal("cd -- '/tmp/a'\\''; $(x) `y`'", Shell.ChangeDirectoryCommand(ShellKind.Bash, "/tmp/a'; $(x) `y`"));
 	}
+
+	[Theory]
+	[InlineData("echo žluť", "žluť")]
+	[InlineData("echo \"a & b\" & echo c|findstr c", "\"a & b\" ;c")]
+	[InlineData("echo 100% \"%OS%\" !x! ^& d", "100% \"Windows_NT\" !x! & d")]
+	[InlineData("dir /b \"háček & spol\"", "ř.txt")]
+	public async Task Cmd_keeps_diacritics_and_special_characters(string command, string expected)
+	{
+		if (!OperatingSystem.IsWindows())
+		{
+			return;
+		}
+		using TestFolder t = new();
+		t.Write("háček & spol/ř.txt", "");
+		List<string> lines = [];
+		int code = await Shell.RunAsync(Shell.Build(ShellKind.Cmd, command, t.Root), (text, _) => { lock (lines) { lines.Add(text); } }, CancellationToken.None);
+		Assert.Equal((expected, 0), (string.Join(";", lines), code));
+		Assert.Equal(5, await Shell.RunAsync(Shell.Build(ShellKind.Cmd, "exit /b 5", t.Root), (_, _) => { }, CancellationToken.None));
+	}
 }

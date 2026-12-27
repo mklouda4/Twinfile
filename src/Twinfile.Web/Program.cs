@@ -51,6 +51,10 @@ builder.Services.Configure<ForwardedHeadersOptions>(o =>
 });
 
 var app = builder.Build();
+if (local)
+{
+    ShellApi.ForgetOwnEnvironment();
+}
 _ = app.Services.GetRequiredService<SharedFolders>(); // chybné nastavení má zastavit start, ne až první stránku
 
 if (!local)

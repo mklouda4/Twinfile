@@ -1,6 +1,7 @@
 @page "/explorer"
 @layout BareLayout
 @using Twinfile.Core.Localization
+@using Twinfile.Core.Operations
 
 <PageTitle>Twinfile</PageTitle>
 <div class="explorer" id="explorer">
@@ -68,6 +69,25 @@
     <div class="ex-uploads"></div>
     <div class="ex-jobs" aria-label='@L.T("Úlohy")' role="region"></div>
     <div class="sr-only" role="status" id="ex-live"></div>
+
+    <section class="ex-shell" aria-label='@L.T("Příkazová řádka")'>
+        <div class="ex-output" hidden>
+            <div role="region" tabindex="0" aria-label='@L.T("Výstup příkazů")'></div>
+            <button class="btn icon small ghost" type="button" data-hide aria-label='@L.T("Skrýt výstup (Esc)")' title='@L.T("Skrýt výstup (Esc)")'><Icon Name="x" /></button>
+        </div>
+        <form>
+            <span class="ex-prompt muted"></span>
+            <input type="text" name="command" disabled aria-label='@L.T("Příkazová řádka")' title='@L.T("Příkazová řádka (Ctrl+G). Shift+Enter spustí příkaz v samostatném okně.")' spellcheck="false" autocomplete="off" autocapitalize="off" enterkeyhint="go" />
+            <select aria-label='@L.T("Program pro příkazy")' title='@L.T("Program pro příkazy")'>
+                @foreach (ShellKind kind in Shell.Available)
+                {
+                    <option value="@kind">@Shell.Name(kind)</option>
+                }
+            </select>
+            <button class="btn small" type="submit" disabled>@L.T("Spustit")</button>
+            <button class="btn small" type="button" data-stop hidden>@L.T("Zastavit")</button>
+        </form>
+    </section>
 
     <footer class="ex-commands">
         <button class="btn small" type="button" data-command="rename"><kbd>F2</kbd><Icon Name="pencil" />@L.T("Přejmenovat")</button>

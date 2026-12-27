@@ -15,6 +15,8 @@ namespace Twinfile.Core.Operations;
 
 public static partial class Shell
 {
+	private const string CommandVariable = "TWINFILE_COMMAND";
+
 	public static IReadOnlyList<ShellKind> Available
 	{
 		get
@@ -79,7 +81,10 @@ public static partial class Shell
 		switch (kind)
 		{
 		case ShellKind.Cmd:
-			processStartInfo.Arguments = "/d /s /c \"chcp 65001>nul & " + Enter(directory) + command + "\"";
+			// Kódování si cmd přečte jen při startu, proto příkaz spouští až druhý cmd. Dostane ho z proměnné s opožděným
+			// dosazením, takže ho ten první nečte a uvozovky, & ani % v něm nic nerozbijí.
+			processStartInfo.Environment[CommandVariable] = Enter(directory) + command;
+			processStartInfo.Arguments = "/d /v:on /s /c \"chcp 65001>nul & cmd.exe /d /s /c \"!" + CommandVariable + "!\"\"";
 			if (IsUnc(directory))
 			{
 				processStartInfo.WorkingDirectory = Path.GetTempPath();

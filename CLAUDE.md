@@ -29,6 +29,7 @@ Texty v UI jsou česky přímo v kódu (`L.T("…")`, v XAML `{s:T '…'}`), ang
 - Web nastavení desktopu (`settings.json`) jen čte, vlastní připnutí, sekce a servery má v `web.json` (`Explorer/Sidebar.cs`). Připojení drží `Explorer/Servers.cs`, cesta na serveru je `Jméno|/složka`; S3 v testech zastupuje `FakeS3`.
 - `GitClient.StatusAsync` drží otevřenou cestu, git jinak na připojeném disku vrací skutečné umístění a značky v seznamu chybí.
 - Git na webu (`Explorer/GitApi.cs`, `js/git.js`): prohlížeč posílá jen jména, větve a změny se vždy dohledají v repozitáři. `ContinueRebaseAsync` přidá všechny sledované změny, ale odmítne soubor se značkami konfliktu.
+- Příkazová řádka na webu (`Explorer/ShellApi.cs`, `js/shell.js`) posílá výstup v odpovědi, přerušení odpovědi příkaz ukončí. Klíč a adresu webu z prostředí maže `ForgetOwnEnvironment`, aby je spuštěné programy nezdědily.
 - PWA: `wwwroot/sw.js` ukládá jen náhradní stránku a její styly, nikdy obsah z disku. Při změně `FILES` zvyš číslo v `CACHE`.
 - `ExplorerReplacement` zapisuje do registru jen přes `IRegistryValues`, ať jde testovat bez Windows. Na Windows zatím neověřeno.
 

@@ -218,6 +218,21 @@ html:has(.explorer) { scrollbar-gutter: auto; }
 .ex-job details { flex-basis: 100%; }
 .ex-job li { overflow-wrap: anywhere; }
 
+.ex-shell { display: grid; gap: var(--space-1); }
+.ex-shell form { display: flex; align-items: center; gap: var(--space-2); }
+.ex-shell :is(input, select) { min-height: var(--control-height-sm); padding-block: 0; font-size: var(--font-size-sm); }
+.ex-shell input { flex: 1; min-width: 6rem; }
+.ex-shell select { flex: none; width: auto; }
+.ex-shell :is(.ex-prompt, input, .ex-output > [tabindex]) { font-family: var(--font-mono); font-variant-ligatures: none; }
+.ex-prompt { flex: 0 1 auto; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-size-sm); }
+.ex-output { position: relative; }
+.ex-output[hidden] { display: none; }
+.ex-output > [tabindex] { height: min(14rem, 35dvh); overflow: auto; overscroll-behavior: contain; padding: var(--space-2) var(--space-3); white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--font-size-sm); tab-size: 4; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-md); }
+.ex-output .command { color: var(--color-accent); }
+.ex-output .error { color: var(--color-err); }
+.ex-output .result { color: var(--color-text-muted); margin-block-end: var(--space-2); }
+.ex-output > .btn { position: absolute; inset-block-start: var(--space-1); inset-inline-end: 1.25rem; background: var(--color-surface); }
+
 .ex-commands { display: flex; flex-wrap: wrap; gap: var(--space-1); }
 .ex-commands .btn { flex: 1; }
 .ex-commands kbd { color: var(--color-text-muted); font-size: var(--font-size-xs); }
@@ -287,7 +302,8 @@ html:has(.explorer) { scrollbar-gutter: auto; }
   .ex-panels { grid-template-columns: minmax(0, 1fr); }
   .ex-top { flex-wrap: wrap; gap: var(--space-2); }
   .with-tree .ex-tree { flex: 1; width: auto; max-width: none; resize: none; }
-  .ex-panel:not(.active), .ex-layout, .ex-commands kbd, .with-tree .ex-panels { display: none; }
+  .ex-panel:not(.active), .ex-layout, .ex-commands kbd, .ex-prompt, .with-tree .ex-panels { display: none; }
   .explorer:not(.single) .ex-other { display: inline-flex; }
+  .ex-shell select { width: 5.5rem; }
 }
-@media (pointer: coarse) { .ex-panel, .ex-window .ex-list:not(.diff-list) { --ex-row: 2.75rem; } .tree-label { min-height: 2.75rem; } .tree-toggle { width: 2.25rem; } .tree-more { width: 2.75rem; opacity: 1; } .ex-kinds .check { min-height: 2.75rem; } .ex-menu button { min-height: 2.75rem; } .ex-head button { min-height: 2.75rem; } }
+@media (pointer: coarse) { .ex-panel, .ex-window .ex-list:not(.diff-list) { --ex-row: 2.75rem; } .tree-label { min-height: 2.75rem; } .tree-toggle { width: 2.25rem; } .tree-more { width: 2.75rem; opacity: 1; } .ex-kinds .check { min-height: 2.75rem; } .ex-menu button { min-height: 2.75rem; } .ex-head button { min-height: 2.75rem; } .ex-shell :is(input, select, .btn) { min-height: 2.75rem; } }

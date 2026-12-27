@@ -335,6 +335,7 @@ public static class ExplorerApi
         });
 
         api.MapGit();
+        api.MapShell();
 
         api.MapGet("/texts", () => new { language = L.Language, culture = L.Culture.Name, texts = L.Load(L.Language) });
         api.MapPost("/language", (LanguageRequest request, HttpContext context) =>
