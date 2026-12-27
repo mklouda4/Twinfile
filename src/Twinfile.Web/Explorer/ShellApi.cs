@@ -91,7 +91,7 @@ public static class ShellApi
             }
             catch (Win32Exception ex) when (ex.NativeErrorCode == 2)
             {
-                Add(Output.Error, L.F($"Program {program.FileName} na tomhle počítači není."));
+                Add(Output.Error, L.F($"Program {Path.GetFileName(program.FileName)} na tomhle počítači není."));
             }
             catch (Exception ex) when (ex is Win32Exception or IOException or InvalidOperationException)
             {

@@ -41,6 +41,10 @@ Texty v UI jsou česky přímo v kódu (`L.T("…")`, v XAML `{s:T '…'}`), ang
     ./web.ps1 -Install | -Uninstall [-WhatIf]   # jen vydaná verze: spouštění po přihlášení, stálý klíč, zástupce
     ./publish.ps1 [-Only Desktop|Web] [-Thumbprint <otisk>]   # Twinfile.exe a web do publish/, volitelně podepsané
 
+## Nasazení
+- Každé nasazení zvedne verzi: `<Version>` v obou `.csproj` a v `README.md`. Nová funkce zvedá prostřední číslo, samotné opravy poslední.
+- Nainstalovaná verze je v `C:\PROGRAMY\Twinfile`, předchozí se nechává vedle jako záloha.
+
 ## Požadavky uživatele
 - Důvod vzniku: Průzkumník je pomalý, Total Commander zastaralý a placený.
 - Hlavní je rychlost i na velkých složkách a náhled velkých souborů jako v TC.

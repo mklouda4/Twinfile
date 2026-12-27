@@ -17,6 +17,8 @@ public static partial class Shell
 {
 	private const string CommandVariable = "TWINFILE_COMMAND";
 
+	private const string DirectoryVariable = "TWINFILE_DIRECTORY";
+
 	public static IReadOnlyList<ShellKind> Available
 	{
 		get
@@ -49,16 +51,45 @@ public static partial class Shell
 		};
 	}
 
+	/// <summary>Na Windows vždy celá cesta, jinak by se mohl spustit stejně pojmenovaný program z otevřené složky.</summary>
 	private static string Program(ShellKind kind)
 	{
+		if (!OperatingSystem.IsWindows())
+		{
+			return kind == ShellKind.Pwsh ? "pwsh" : "bash";
+		}
 		return kind switch
 		{
-			ShellKind.Cmd => "cmd.exe", 
-			ShellKind.PowerShell => "powershell.exe", 
-			ShellKind.Pwsh => "pwsh", 
+			ShellKind.Cmd => InSystem("cmd.exe"), 
+			ShellKind.PowerShell => InSystem("WindowsPowerShell\\v1.0\\powershell.exe"), 
+			ShellKind.Pwsh => FindPwsh(), 
 			_ => "bash", 
 		};
 	}
+
+	private static string InSystem(string name)
+	{
+		return Path.Combine(Environment.SystemDirectory, name);
+	}
+
+	private static string FindPwsh()
+	{
+		string installed = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "PowerShell", "7", "pwsh.exe");
+		return (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+			.Select((string folder) => folder.Trim('"'))
+			.Where(Path.IsPathFullyQualified)
+			.Select((string folder) => Path.Combine(folder, "pwsh.exe"))
+			.FirstOrDefault(File.Exists, installed);
+	}
+
+	/// <summary>PowerShell bere jako apostrof i typografické uvozovky, zdvojit se musí všechny.</summary>
+	private static string QuotePowerShell(string text)
+	{
+		return "'" + PowerShellQuotes().Replace(text, "$0$0") + "'";
+	}
+
+	[GeneratedRegex("['\\u2018\\u2019\\u201A\\u201B]")]
+	private static partial Regex PowerShellQuotes();
 
 	private static bool IsUnc(string path)
 	{
@@ -82,11 +113,12 @@ public static partial class Shell
 		{
 		case ShellKind.Cmd:
 			// Kódování si cmd přečte jen při startu, proto příkaz spouští až druhý cmd. Dostane ho z proměnné s opožděným
-			// dosazením, takže ho ten první nečte a uvozovky, & ani % v něm nic nerozbijí.
-			processStartInfo.Environment[CommandVariable] = Enter(directory) + command;
-			processStartInfo.Arguments = "/d /v:on /s /c \"chcp 65001>nul & cmd.exe /d /s /c \"!" + CommandVariable + "!\"\"";
+			// dosazením, takže ho ten první nečte a uvozovky, & ani % v něm nic nerozbijí. Stejně dostane síťovou složku.
+			processStartInfo.Environment[CommandVariable] = command;
+			processStartInfo.Arguments = "/d /v:on /s /c \"" + InSystem("chcp.com") + " 65001>nul & " + (IsUnc(directory) ? "pushd \"!" + DirectoryVariable + "!\" && " : "") + InSystem("cmd.exe") + " /d /s /c \"!" + CommandVariable + "!\"\"";
 			if (IsUnc(directory))
 			{
+				processStartInfo.Environment[DirectoryVariable] = directory;
 				processStartInfo.WorkingDirectory = Path.GetTempPath();
 			}
 			break;
@@ -108,12 +140,22 @@ public static partial class Shell
 		return processStartInfo;
 	}
 
+	/// <summary>Text mezi procenty cmd nahradí proměnnou i v uvozovkách a zakázat mu to nejde.</summary>
+	private static void CheckPercent(string directory)
+	{
+		if (directory.Contains('%'))
+		{
+			throw new IOException(L.T("Síťovou složku s procentem v názvu nejde v cmd otevřít. Zkus PowerShell."));
+		}
+	}
+
 	private static string Enter(string directory)
 	{
 		if (!IsUnc(directory))
 		{
 			return "";
 		}
+		CheckPercent(directory);
 		return "pushd \"" + directory + "\" & ";
 	}
 
@@ -176,6 +218,7 @@ public static partial class Shell
 		case ShellKind.Cmd:
 			if (IsUnc(directory))
 			{
+				CheckPercent(directory);
 				return (Program: Program(kind), Arguments: new string[3] { "/k", "pushd", directory }, Directory: Path.GetTempPath());
 			}
 			break;
@@ -196,11 +239,15 @@ public static partial class Shell
 		{
 			throw new IOException(L.T("Název složky obsahuje řídicí znaky, v terminálu ji proto nejde otevřít."));
 		}
+		if (kind == ShellKind.Cmd && IsUnc(directory))
+		{
+			CheckPercent(directory);
+		}
 		return kind switch
 		{
 			ShellKind.Cmd => (IsUnc(directory) ? "pushd " : "cd /d ") + "\"" + directory + "\"", 
 			ShellKind.Bash => "cd -- '" + directory.Replace("'", "'\\''") + "'", 
-			_ => "Set-Location -LiteralPath '" + directory.Replace("'", "''") + "'", 
+			_ => "Set-Location -LiteralPath " + QuotePowerShell(directory), 
 		};
 	}
 
@@ -282,7 +329,7 @@ public static partial class Shell
 		{
 			ShellKind.Cmd => "\"" + name + "\"", 
 			ShellKind.Bash => "'" + name.Replace("'", "'\\''") + "'", 
-			_ => "'" + name.Replace("'", "''") + "'", 
+			_ => QuotePowerShell(name), 
 		};
 	}
 

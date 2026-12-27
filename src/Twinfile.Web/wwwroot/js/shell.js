@@ -76,10 +76,10 @@ export class CommandLine {
     this.input.value = "";
   }
 
-  /** Vloží jméno na místo kurzoru, s uvozovkami jen když jsou potřeba. */
+  /** Vloží jméno na místo kurzoru, s uvozovkami jen když jsou potřeba. PowerShell bere jako apostrof i ty typografické. */
   insert(name) {
     if (this.input.disabled) return;
-    const quoted = SAFE.test(name) ? name : this.kind.value === "Cmd" ? `"${name}"` : this.kind.value === "Bash" ? `'${name.replaceAll("'", "'\\''")}'` : `'${name.replaceAll("'", "''")}'`;
+    const quoted = SAFE.test(name) ? name : this.kind.value === "Cmd" ? `"${name}"` : this.kind.value === "Bash" ? `'${name.replaceAll("'", "'\\''")}'` : `'${name.replace(/['\u2018\u2019\u201A\u201B]/g, "$&$&")}'`;
     const at = this.input.selectionStart;
     this.input.setRangeText((at > 0 && this.input.value[at - 1] !== " " ? " " : "") + quoted + " ", at, this.input.selectionEnd, "end");
     this.input.focus();

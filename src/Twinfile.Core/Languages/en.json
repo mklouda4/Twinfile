@@ -322,6 +322,7 @@
   "Výstup příkazů": "Command output",
   "Příkazová řádka (Ctrl+G). Shift+Enter spustí příkaz v samostatném okně.": "Command line (Ctrl+G). Shift+Enter runs the command in a separate window.",
   "Program pro příkazy": "Shell for commands",
+  "Síťovou složku s procentem v názvu nejde v cmd otevřít. Zkus PowerShell.": "A network folder with a percent sign in its name can't be opened in cmd. Try PowerShell.",
   "Program {0} na tomhle počítači není.": "{0} is not installed on this computer.",
   "Spustit": "Run",
   "Vložit jméno do příkazové řádky": "Insert name into command line",

@@ -32,6 +32,81 @@ public sealed class ShellTests
 	}
 
 	[Fact]
+	public async Task Program_planted_in_the_folder_is_not_used_as_the_shell()
+	{
+		if (!OperatingSystem.IsWindows())
+		{
+			return;
+		}
+		using TestFolder t = new();
+		foreach (string name in new[] { "cmd.exe", "cmd.bat", "chcp.com", "chcp.bat", "powershell.exe" })
+		{
+			t.Write(name, "@echo podvrh");
+		}
+		foreach (ShellKind kind in new[] { ShellKind.Cmd, ShellKind.PowerShell })
+		{
+			List<string> lines = [];
+			int code = await Shell.RunAsync(Shell.Build(kind, "echo žluť", t.Root), (text, _) => { lock (lines) { lines.Add(text); } }, CancellationToken.None);
+			Assert.Equal(("žluť", 0), (string.Join(";", lines), code));
+		}
+		foreach (ShellKind kind in new[] { ShellKind.Cmd, ShellKind.PowerShell, ShellKind.Pwsh })
+		{
+			Assert.True(Path.IsPathFullyQualified(Shell.BuildWindow(kind, null, t.Root).FileName));
+			Assert.True(Path.IsPathFullyQualified(Shell.Interactive(kind, t.Root).Program));
+		}
+	}
+
+	[Fact]
+	public async Task Network_folder_name_is_never_read_as_a_command()
+	{
+		if (!OperatingSystem.IsWindows())
+		{
+			return;
+		}
+		const string folder = @"\\127.0.0.1\neni%TWINFILE_COMMAND%&echo podvrh&";
+		List<string> lines = [];
+		int code = await Shell.RunAsync(Shell.Build(ShellKind.Cmd, "echo \"spuštěno\"", folder), (text, _) => { lock (lines) { lines.Add(text); } }, CancellationToken.None);
+		// Do složky se nejde dostat, příkaz proto nesmí běžet jinde.
+		Assert.NotEqual(0, code);
+		Assert.DoesNotContain(lines, l => l.Contains("spuštěno") || l.Trim().Trim('"') == "podvrh");
+		Assert.Throws<IOException>(() => Shell.BuildWindow(ShellKind.Cmd, "dir", folder));
+		Assert.Throws<IOException>(() => Shell.Interactive(ShellKind.Cmd, folder));
+		Assert.Throws<IOException>(() => Shell.ChangeDirectoryCommand(ShellKind.Cmd, folder));
+	}
+
+	[Fact]
+	public async Task Command_runs_in_a_network_folder_with_a_percent_sign()
+	{
+		using TestFolder t = new();
+		t.Write("a %OS% ž/soubor.txt", "");
+		string folder = @"\\localhost\" + t["a %OS% ž"].Replace(":", "$");
+		// Správcovské sdílení disku nemusí být dostupné.
+		if (!OperatingSystem.IsWindows() || !Directory.Exists(folder))
+		{
+			return;
+		}
+		List<string> lines = [];
+		int code = await Shell.RunAsync(Shell.Build(ShellKind.Cmd, "dir /b & exit /b 5", folder), (text, _) => { lock (lines) { lines.Add(text); } }, CancellationToken.None);
+		Assert.Equal(("soubor.txt", 5), (string.Join(";", lines), code));
+	}
+
+	[Theory]
+	[InlineData("a'; calc; '")]
+	[InlineData("a\u2019; calc; \u2018")]
+	[InlineData("a\u201A; calc; \u201B")]
+	public async Task Name_stays_one_text_in_PowerShell(string name)
+	{
+		if (!OperatingSystem.IsWindows())
+		{
+			return;
+		}
+		using TestFolder t = new();
+		List<string> lines = [];
+		await Shell.RunAsync(Shell.Build(ShellKind.PowerShell, "Write-Output " + Shell.Quote(ShellKind.PowerShell, name), t.Root), (text, _) => { lock (lines) { lines.Add(text); } }, CancellationToken.None);
+		Assert.Equal([name], lines);
+	}
+
+	[Fact]
 	public void Quotes_and_substitutions_stay_literal()
 	{
 		Assert.Equal("cd -- '/tmp/a'\\''; $(x) `y`'", Shell.ChangeDirectoryCommand(ShellKind.Bash, "/tmp/a'; $(x) `y`"));
