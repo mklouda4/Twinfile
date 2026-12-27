@@ -34,6 +34,9 @@ internal sealed class FtpPool(FtpOptions options) : IAsyncDisposable
 
 	private volatile bool _disposed;
 
+	/// <summary>Spojení, u kterých přenos dat předložil cizí certifikát.</summary>
+	private readonly ConcurrentDictionary<AsyncFtpClient, bool> _untrusted = new();
+
 	/// <summary>Kolik spojení server odmítl. O tolik míň se jich drží.</summary>
 	private int _refused;
 
@@ -92,6 +95,12 @@ internal sealed class FtpPool(FtpOptions options) : IAsyncDisposable
 		_slots.Release();
 	}
 
+	/// <summary>Skončila práce proto, že přenos dat předložil jiný certifikát než přihlášení?</summary>
+	public bool IsUntrusted(AsyncFtpClient client)
+	{
+		return _untrusted.ContainsKey(client);
+	}
+
 	private static async Task<bool> IsAliveAsync(AsyncFtpClient client, CancellationToken ct)
 	{
 		try
@@ -115,7 +124,8 @@ internal sealed class FtpPool(FtpOptions options) : IAsyncDisposable
 		client.Config.SelfConnectMode = FtpSelfConnectMode.Never;
 		client.Config.TimeConversion = FtpDate.UTC;
 		client.Config.ConnectTimeout = client.Config.DataConnectionConnectTimeout = 15000;
-		client.Config.ReadTimeout = client.Config.DataConnectionReadTimeout = 30000;
+		client.Config.ReadTimeout = client.Config.DataConnectionReadTimeout = (int)options.ReadTimeout.TotalMilliseconds;
+		// Volá se i pro datová spojení, když předloží jiný certifikát, než jaký prošel při přihlášení.
 		string? rejected = null;
 		client.ValidateCertificate += (_, e) =>
 		{
@@ -130,6 +140,7 @@ internal sealed class FtpPool(FtpOptions options) : IAsyncDisposable
 			if (!e.Accept)
 			{
 				rejected = fingerprint;
+				_untrusted[client] = true;
 			}
 		};
 		_open[client] = true;
@@ -161,6 +172,7 @@ internal sealed class FtpPool(FtpOptions options) : IAsyncDisposable
 	private async ValueTask DropAsync(AsyncFtpClient client)
 	{
 		_open.TryRemove(client, out _);
+		_untrusted.TryRemove(client, out _);
 		try
 		{
 			await client.DisposeAsync();

@@ -14,6 +14,8 @@ public sealed record Place(string Name, string Path, string Kind, long Free = 0,
 /// Celý počítač tak, jak ho vidí účet, pod kterým web běží: disky, síťová sdílení i vnitřky archivů.
 /// Jen pro místní režim; na serveru se smí jen přes <see cref="Files.SharedFolder"/>.
 /// </summary>
+public sealed record PathPart(string Text, string Path);
+
 public sealed class Places(Servers servers)
 {
     /// <summary>Odděluje archiv nebo jméno serveru od cesty uvnitř. Ve jménech na Windows být nemůže.</summary>
@@ -118,6 +120,26 @@ public sealed class Places(Servers servers)
             return Format(location.FileSystem, parent);
         }
         return location.FileSystem.ArchivePath is { } archive ? Path.GetDirectoryName(archive) : null;
+    }
+
+    /// <summary>Cesta po jednotlivých složkách od kořene až sem, na každou jde kliknout.</summary>
+    public static IReadOnlyList<PathPart> Parts(Location location)
+    {
+        IFileSystem fs = location.FileSystem;
+        char separator = fs is LocalFileSystem ? Path.DirectorySeparatorChar : '/';
+        List<PathPart> parts = [];
+        for (string? path = location.Path; !string.IsNullOrEmpty(path); path = fs.GetParent(path))
+        {
+            bool isRoot = string.IsNullOrEmpty(fs.GetParent(path)) || path == fs.Root && fs is not LocalFileSystem;
+            string text = !isRoot ? path.TrimEnd(separator).Split(separator)[^1]
+                : fs is LocalFileSystem ? path : fs.ArchivePath is { } file ? Path.GetFileName(file) : fs.DisplayName;
+            parts.Insert(0, new PathPart(text, Format(fs, path)));
+            if (isRoot)
+            {
+                break;
+            }
+        }
+        return fs.ArchivePath is { } archive && Path.GetDirectoryName(archive) is { } folder ? [.. Parts(new Location(LocalFileSystem.Instance, folder)), .. parts] : parts;
     }
 
     /// <summary>Stejné pravidlo jako v desktopu: koš mají jen pevné disky.</summary>

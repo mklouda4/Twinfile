@@ -165,6 +165,26 @@ public class FtpTests
     }
 
     [Fact]
+    public async Task Data_connection_needs_the_same_certificate()
+    {
+        using FakeFtp server = new(tls: true);
+        server.Add("/a.txt", "tajné");
+        await using FtpFileSystem fs = await FtpFileSystem.ConnectAsync(
+            new FtpOptions("127.0.0.1", server.Port, "test", "test", true, server.Fingerprint) { ReadTimeout = TimeSpan.FromSeconds(1) }, "Sklad");
+        Assert.Single(await fs.ListAsync("/"));
+        server.SwapDataCertificate = true;
+
+        Assert.Contains("certifik", (await Assert.ThrowsAsync<IOException>(() => fs.ListAsync("/"))).Message);
+        await Assert.ThrowsAsync<IOException>(() => ReadAsync(fs, "/a.txt"));
+        await Assert.ThrowsAsync<IOException>(() => fs.WriteAsync("/b.txt", Content("tajné"), null));
+        await Assert.ThrowsAsync<IOException>(() => fs.OverwriteAsync("/a.txt", Content("jiné")));
+        Assert.DoesNotContain(server.Files, f => f.Key != "/a.txt" && f.Value.Content.Length > 0);
+
+        server.SwapDataCertificate = false;
+        Assert.Contains(await fs.ListAsync("/"), e => e.Name == "a.txt");
+    }
+
+    [Fact]
     public async Task Encrypted_connection_never_falls_back_to_plain()
     {
         using FakeFtp server = new();

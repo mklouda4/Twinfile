@@ -1,6 +1,7 @@
 using System;
 using System.CodeDom.Compiler;
 using System.Collections;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
@@ -98,6 +99,10 @@ public partial class PanelView : UserControl
 				AttachTab();
 			}
 		};
+		CrumbScroller.SizeChanged += (object? _, SizeChangedEventArgs _) =>
+		{
+			ShowCrumbsEnd();
+		};
 		PlacesButton.Click += (object? _, RoutedEventArgs _) =>
 		{
 			PlacesRequested?.Invoke(PlacesButton);
@@ -120,8 +125,73 @@ public partial class PanelView : UserControl
 
 	public void FocusAddress()
 	{
+		Address.Text = Vm.Tab?.PathText;
+		Crumbs.IsVisible = false;
+		Address.IsVisible = true;
 		Address.Focus();
 		Address.SelectAll();
+	}
+
+	private void OnAddressLeft(object? sender, RoutedEventArgs e)
+	{
+		// Nabídka po kliknutí pravým tlačítkem si fokus vezme jen na chvíli.
+		if (Address.ContextFlyout?.IsOpen == true)
+		{
+			return;
+		}
+		Address.IsVisible = false;
+		Crumbs.IsVisible = true;
+	}
+
+	private void OnCrumbsPressed(object? sender, PointerPressedEventArgs e)
+	{
+		if (e.GetCurrentPoint(Crumbs).Properties.IsLeftButtonPressed)
+		{
+			e.Handled = true;
+			Dispatcher.UIThread.Post(FocusAddress);
+		}
+	}
+
+	private void ShowCrumbs()
+	{
+		CrumbItems.Children.Clear();
+		IReadOnlyList<PathPart> parts = Vm.Tab?.Place.Parts ?? [];
+		for (int i = 0; i < parts.Count; i++)
+		{
+			PathPart part = parts[i];
+			if (i > 0 && !parts[i - 1].Text.EndsWith(part.Separator))
+			{
+				CrumbItems.Children.Add(new TextBlock { Text = part.Separator.ToString(), Classes = { "muted" }, VerticalAlignment = VerticalAlignment.Center });
+			}
+			string? next = (i + 1 < parts.Count) ? parts[i + 1].Text : null;
+			Button crumb = new Button
+			{
+				Classes = { "flat", "crumb" },
+				Content = new TextBlock { Text = part.Text },
+				Cursor = new Cursor(StandardCursorType.Hand)
+			};
+			AutomationProperties.SetName(crumb, part.Text);
+			crumb.Click += async (object? _, RoutedEventArgs _) =>
+			{
+				if (next == null)
+				{
+					FocusAddress();
+				}
+				else if (Vm.Tab is { } tab)
+				{
+					List.Focus();
+					await tab.GoAsync(part.Place, next);
+				}
+			};
+			CrumbItems.Children.Add(crumb);
+		}
+		ShowCrumbsEnd();
+	}
+
+	/// <summary>Když se cesta nevejde, je vidět její konec.</summary>
+	private void ShowCrumbsEnd()
+	{
+		Dispatcher.UIThread.Post(() => CrumbScroller.Offset = new Vector(Math.Max(0.0, CrumbScroller.Extent.Width - CrumbScroller.Viewport.Width), 0.0), DispatcherPriority.Background);
 	}
 
 	private void AttachTab()
@@ -139,6 +209,7 @@ public partial class PanelView : UserControl
 			tab2.PropertyChanged += OnTabChanged;
 		}
 		SyncFilter();
+		ShowCrumbs();
 		PlaceChanged?.Invoke();
 	}
 
@@ -156,6 +227,7 @@ public partial class PanelView : UserControl
 		if (e.PropertyName == "Place")
 		{
 			EndQuickSearch();
+			ShowCrumbs();
 			List.Scroll = 0.0;
 			PlaceChanged?.Invoke();
 		}

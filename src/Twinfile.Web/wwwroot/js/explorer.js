@@ -42,8 +42,17 @@ class Panel extends VirtualList {
 
     node.addEventListener("focusin", () => activate(this));
     node.addEventListener("pointerdown", () => activate(this));
-    node.querySelector("form").addEventListener("submit", e => { e.preventDefault(); this.open(this.input.value).then(ok => ok && this.list.focus()); });
-    this.input.addEventListener("keydown", e => { if (e.key === "Escape") { this.input.value = this.path; this.list.focus(); } });
+    node.querySelector("form").addEventListener("submit", e => { e.preventDefault(); this.open(this.input.value).then(ok => { if (ok) { this.edit(false); this.list.focus(); } }); });
+    this.input.addEventListener("keydown", e => { if (e.key === "Escape") { this.input.value = this.path; this.edit(false); this.list.focus(); } });
+    // Přepnutí do jiného okna rozepsanou cestu nezavře.
+    this.input.addEventListener("blur", () => { if (document.hasFocus()) this.edit(false); });
+    this.crumbs = node.querySelector(".ex-crumbs");
+    this.crumbs.addEventListener("click", e => {
+      const crumb = e.target.closest("button[data-path]");
+      if (crumb) this.open(crumb.dataset.path, crumb.dataset.next).then(ok => ok && this.list.focus());
+      else this.edit(true);
+    });
+    new ResizeObserver(() => this.crumbs.scrollLeft = this.crumbs.scrollWidth).observe(this.crumbs);
     node.querySelector("[data-up]").addEventListener("click", () => this.up());
     node.querySelector("[data-refresh]").addEventListener("click", () => this.refresh());
     this.leaveButton = node.querySelector("[data-disconnect]");
@@ -68,6 +77,25 @@ class Panel extends VirtualList {
   canMark(item) { return !item.up; }
   changed() { this.describe(); }
 
+  /** Přepne klikací cestu na psaní a zpátky. */
+  edit(on) {
+    this.input.hidden = !on;
+    this.crumbs.hidden = on;
+    if (on) { this.input.focus(); this.input.select(); }
+    else this.crumbs.scrollLeft = this.crumbs.scrollWidth;
+  }
+
+  showParts(parts) {
+    this.crumbs.firstElementChild.replaceChildren(...parts.map((part, i) => {
+      const last = i === parts.length - 1;
+      const button = el("button", { type: "button", title: last ? t("Upravit cestu") : "" }, part.text);
+      if (last) button.setAttribute("aria-current", "page");
+      else Object.assign(button.dataset, { path: part.path, next: parts[i + 1].text });
+      return el("li", {}, button);
+    }));
+    this.crumbs.scrollLeft = this.crumbs.scrollWidth;
+  }
+
   /** Na nepřipojený server se nejdřív připojí; s quiet se jen vrátí false. */
   async open(path, select, quiet = false) {
     const request = ++this.request;
@@ -78,6 +106,7 @@ class Panel extends VirtualList {
       const same = data.path === this.path;
       Object.assign(this, { path: data.path, parent: data.parent, separator: data.separator, canWrite: data.canWrite, recycle: data.recycle });
       this.input.value = data.path;
+      this.showParts(data.parts);
       this.leaveButton.hidden = !sidebar?.serverOf(data.path);
       this.input.scrollLeft = this.input.scrollWidth;
       this.error.hidden = true;

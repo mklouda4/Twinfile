@@ -587,6 +587,24 @@ public sealed class ExplorerTests : IDisposable
     }
 
     [Fact]
+    public async Task Path_is_split_into_folders_that_can_be_opened()
+    {
+        JsonElement[] parts = [.. (await List(_t["a"])).GetProperty("parts").EnumerateArray()];
+        Assert.Equal(System.IO.Path.GetPathRoot(_t["a"]), parts[0].GetProperty("text").GetString());
+        Assert.Equal("a", parts[^1].GetProperty("text").GetString());
+        Assert.Equal(_t[""].TrimEnd('\\', '/'), parts[^2].GetProperty("path").GetString());
+        await List(parts[^2].GetProperty("path").GetString()!);
+
+        using FakeS3 s3 = new();
+        s3.Files["dokumenty/slozka/x.txt"] = [1];
+        await Post("server", new { name = "Sklad", kind = "S3", address = s3.Address, user = "test" });
+        await Post("server/connect", new { name = "Sklad", secret = "test" });
+        parts = [.. (await List("Sklad|/dokumenty/slozka")).GetProperty("parts").EnumerateArray()];
+        Assert.Equal(["Sklad", "dokumenty", "slozka"], parts.Select(p => p.GetProperty("text").GetString()));
+        Assert.Equal(["Sklad|/", "Sklad|/dokumenty", "Sklad|/dokumenty/slozka"], parts.Select(p => p.GetProperty("path").GetString()));
+    }
+
+    [Fact]
     public async Task Works_with_an_encrypted_ftp_server()
     {
         using Twinfile.Core.Tests.FakeFtp ftp = new(tls: true);

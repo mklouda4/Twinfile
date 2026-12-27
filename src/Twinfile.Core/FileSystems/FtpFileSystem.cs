@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.Authentication;
 using System.Threading;
 using System.Threading.Tasks;
 using FluentFTP;
@@ -88,8 +89,13 @@ public sealed class FtpFileSystem : IFileSystem, IAsyncDisposable
 		}
 		catch (Exception ex)
 		{
+			bool untrusted = _pool.IsUntrusted(client);
 			await GiveBackAsync(client, ex);
-			if (ex is FtpException)
+			if (untrusted)
+			{
+				throw new IOException(L.T("Server u přenosu dat předložil jiný certifikát než při přihlášení. Nic se nepřeneslo."), ex);
+			}
+			if (ex is FtpException or AuthenticationException)
 			{
 				throw Readable(ex);
 			}
@@ -228,8 +234,13 @@ public sealed class FtpFileSystem : IFileSystem, IAsyncDisposable
 		}
 		catch (Exception ex)
 		{
+			bool untrusted = _pool.IsUntrusted(client);
 			await GiveBackAsync(client, ex);
-			if (ex is FtpException)
+			if (untrusted)
+			{
+				throw new IOException(L.T("Server u přenosu dat předložil jiný certifikát než při přihlášení. Nic se nepřeneslo."), ex);
+			}
+			if (ex is FtpException or AuthenticationException)
 			{
 				throw Readable(ex);
 			}

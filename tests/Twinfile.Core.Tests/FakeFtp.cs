@@ -18,7 +18,12 @@ internal sealed class FakeFtp : IDisposable
 
     private readonly X509Certificate2? _certificate;
 
+    private readonly X509Certificate2? _otherCertificate;
+
     private int _connections;
+
+    /// <summary>Datová spojení předloží jiný certifikát, jako když je převezme útočník.</summary>
+    public volatile bool SwapDataCertificate;
 
     public ConcurrentDictionary<string, (byte[] Content, DateTime Time)> Files { get; } = new();
 
@@ -50,10 +55,7 @@ internal sealed class FakeFtp : IDisposable
     {
         if (tls)
         {
-            using RSA key = RSA.Create(2048);
-            using X509Certificate2 made = new CertificateRequest("CN=localhost", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1)
-                .CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
-            _certificate = X509CertificateLoader.LoadPkcs12(made.Export(X509ContentType.Pfx), null);
+            (_certificate, _otherCertificate) = (Create(), Create());
         }
         _listener.Start();
         _ = Task.Run(async () =>
@@ -64,6 +66,14 @@ internal sealed class FakeFtp : IDisposable
                 _ = Task.Run(() => ServeAsync(client));
             }
         });
+    }
+
+    private static X509Certificate2 Create()
+    {
+        using RSA key = RSA.Create(2048);
+        using X509Certificate2 made = new CertificateRequest("CN=localhost", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1)
+            .CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+        return X509CertificateLoader.LoadPkcs12(made.Export(X509ContentType.Pfx), null);
     }
 
     public void Add(string path, string content, DateTime? time = null)
@@ -196,7 +206,15 @@ internal sealed class FakeFtp : IDisposable
                 if (secureData)
                 {
                     SslStream secure = new(s);
-                    await secure.AuthenticateAsServerAsync(_certificate!);
+                    try
+                    {
+                        await secure.AuthenticateAsServerAsync(SwapDataCertificate ? _otherCertificate! : _certificate!).WaitAsync(TimeSpan.FromSeconds(1));
+                    }
+                    catch (Exception ex) when (ex is TimeoutException or IOException or System.Security.Authentication.AuthenticationException)
+                    {
+                        await Say("425 TLS handshake failed");
+                        return;
+                    }
                     s = secure;
                 }
                 await work(s);
@@ -250,5 +268,6 @@ internal sealed class FakeFtp : IDisposable
         _stop.Cancel();
         _listener.Stop();
         _certificate?.Dispose();
+        _otherCertificate?.Dispose();
     }
 }

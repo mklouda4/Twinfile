@@ -120,6 +120,7 @@ public static class ExplorerApi
             {
                 path = Places.Format(location.FileSystem, location.Path),
                 parent = Places.Parent(location),
+                parts = Places.Parts(location),
                 separator = local ? Path.DirectorySeparatorChar : '/',
                 canWrite = location.FileSystem.CanWrite,
                 recycle = Places.HasRecycleBin(location),

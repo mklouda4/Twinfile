@@ -141,6 +141,25 @@ public sealed class DisconnectTests : IDisposable
 	}
 
 	[Fact]
+	public async Task Path_is_split_into_folders()
+	{
+		Place local = new(new Location(LocalFileSystem.Instance, @"D:\Projekty\Twinfile"));
+		Assert.Equal([@"D:\", "Projekty", "Twinfile"], local.Parts.Select(p => p.Text));
+		Assert.Equal([@"D:\", @"D:\Projekty", @"D:\Projekty\Twinfile"], local.Parts.Select(p => p.Place.Location.Path));
+		Place share = new(new Location(LocalFileSystem.Instance, @"\\server\data\a"));
+		Assert.Equal([@"\\server\data", "a"], share.Parts.Select(p => p.Text));
+
+		Place server = new((await ConnectAsync()) with { Path = "/dokumenty/a" });
+		Assert.Equal(["Sklad:/", "dokumenty", "a"], server.Parts.Select(p => p.Text));
+
+		string path = Path.Combine(_folder, "a.zip");
+		ZipFileSystem.CreateEmpty(path);
+		Place archive = new(new Location(_state.OpenArchive(path)!, "/uvnitr"), local, "a.zip");
+		Assert.Equal([@"D:\", "Projekty", "Twinfile", "a.zip", "uvnitr"], archive.Parts.Select(p => p.Text));
+		Assert.Same(archive.Owner, archive.Parts[3].Place.Owner);
+	}
+
+	[Fact]
 	public async Task Running_task_knows_what_it_uses()
 	{
 		IFileSystem server = (await ConnectAsync()).FileSystem;

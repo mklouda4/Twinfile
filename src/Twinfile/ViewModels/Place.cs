@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.IO;
 using Twinfile.Core.FileSystems;
 
@@ -15,6 +16,27 @@ public sealed record Place(Location Location, Place? Owner = null, string? Owner
 		}
 	}
 
+	/// <summary>Cesta po jednotlivých složkách od kořene až sem, na každou jde kliknout.</summary>
+	public IReadOnlyList<PathPart> Parts
+	{
+		get
+		{
+			IFileSystem fs = Location.FileSystem;
+			char separator = fs is LocalFileSystem ? Path.DirectorySeparatorChar : '/';
+			List<PathPart> own = [];
+			for (string? path = Location.Path; !string.IsNullOrEmpty(path); path = fs.GetParent(path))
+			{
+				bool isRoot = string.IsNullOrEmpty(fs.GetParent(path));
+				string text = !isRoot ? path.TrimEnd('/', '\\')[(path.TrimEnd('/', '\\').LastIndexOfAny(fs is LocalFileSystem ? ['/', '\\'] : ['/']) + 1)..]
+					: Owner != null ? OwnerItem ?? fs.DisplayName
+					: fs is LocalFileSystem ? path
+					: fs.DisplayName + ":" + path;
+				own.Insert(0, new PathPart(text, separator, this with { Location = Location with { Path = path } }));
+			}
+			return Owner == null ? own : [.. Owner.Parts, .. own];
+		}
+	}
+
 	public string Display
 	{
 		get
@@ -29,3 +51,6 @@ public sealed record Place(Location Location, Place? Owner = null, string? Owner
 		}
 	}
 }
+
+/// <param name="Separator">Čím se oddělí od předchozí složky.</param>
+public sealed record PathPart(string Text, char Separator, Place Place);
