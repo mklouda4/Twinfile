@@ -66,7 +66,7 @@ app.Use((context, next) =>
 {
     IHeaderDictionary headers = context.Response.Headers;
     headers.ContentSecurityPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; "
-        + "connect-src 'self'; form-action 'self'; base-uri 'self'; frame-ancestors 'none'";
+        + "connect-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'self'; frame-ancestors 'none'";
     headers.XContentTypeOptions = "nosniff";
     headers["Referrer-Policy"] = "no-referrer"; // v adrese je cesta k souboru
     headers["Cross-Origin-Resource-Policy"] = "same-origin";

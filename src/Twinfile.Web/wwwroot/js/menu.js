@@ -35,7 +35,8 @@ function create(label) {
 }
 
 /** Umístí nabídku tak, aby se vešla do okna. */
-function place(menu, x, y) {
+function place(menu, x, y, above) {
+  if (above) y -= menu.offsetHeight + 4;
   menu.style.left = `${Math.max(4, Math.min(x, innerWidth - menu.offsetWidth - 4))}px`;
   menu.style.top = `${Math.max(4, Math.min(y, innerHeight - menu.offsetHeight - 4))}px`;
   menu.querySelector("button:not(:disabled)")?.focus();
@@ -55,12 +56,12 @@ export function attachMenu(opener, label, entries) {
   });
 }
 
-/** Nabídka u myši nebo u prvku. */
-export function openMenu(label, entries, x, y) {
+/** Nabídka u myši nebo u prvku; s above se otevře nad ním. */
+export function openMenu(label, entries, x, y, above) {
   const menu = create(label);
   fill(menu, entries);
   document.body.append(menu);
   menu.addEventListener("toggle", e => { if (e.newState === "closed") menu.remove(); });
   menu.showPopover();
-  place(menu, x, y);
+  place(menu, x, y, above);
 }

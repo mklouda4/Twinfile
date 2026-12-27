@@ -5,6 +5,7 @@ import { Sidebar } from "./sidebar.js";
 import { attachMenu, openMenu } from "./menu.js";
 import { chosen, dropped, upload } from "./upload.js";
 import { compareFolders, openDiff } from "./compare.js";
+import { gitLabel, gitMenu, stateMark, stateName } from "./git.js";
 
 const root = document.getElementById("explorer");
 const live = document.getElementById("ex-live");
@@ -55,6 +56,8 @@ class Panel extends VirtualList {
     new ResizeObserver(() => this.crumbs.scrollLeft = this.crumbs.scrollWidth).observe(this.crumbs);
     node.querySelector("[data-up]").addEventListener("click", () => this.up());
     node.querySelector("[data-refresh]").addEventListener("click", () => this.refresh());
+    this.gitButton = node.querySelector(".ex-git");
+    this.gitButton.addEventListener("click", () => this.openGit());
     this.leaveButton = node.querySelector("[data-disconnect]");
     this.leaveButton.addEventListener("click", () => {
       const name = sidebar?.serverOf(this.path);
@@ -119,6 +122,8 @@ class Panel extends VirtualList {
       this.order();
       const found = keep === undefined ? -1 : this.items.findIndex(i => i.name === keep);
       this.moveTo(found >= 0 ? found : Math.min(position, this.items.length - 1));
+      if (!same) this.showGit(null);
+      this.loadGit();
       if (this === active) follow();
       save();
       return true;
@@ -142,6 +147,45 @@ class Panel extends VirtualList {
     } finally {
       if (request === this.request) this.node.removeAttribute("aria-busy");
     }
+  }
+
+  /** Stav gitu se dočte až po výpisu složky, aby na něj seznam nečekal. */
+  async loadGit() {
+    this.gitLoading?.abort();
+    const loading = this.gitLoading = new AbortController();
+    const path = this.path;
+    const git = this.separator === "/" && path.includes("|") ? null : await api("git?path=" + encodeURIComponent(path), undefined, { signal: loading.signal }).catch(() => null);
+    if (!loading.signal.aborted && path === this.path) this.showGit(git);
+  }
+
+  showGit(git) {
+    this.git = git;
+    this.gitButton.hidden = !git;
+    if (git) {
+      const { content, text } = gitLabel(git);
+      this.gitButton.replaceChildren(...content);
+      this.gitButton.setAttribute("aria-label", text);
+      this.gitButton.title = text + " (Ctrl+Shift+G)";
+    }
+    this.draw();
+  }
+
+  openGit() {
+    if (!this.git) return toast(t("Tahle složka není v repozitáři Gitu."));
+    guard(() => gitMenu(this.gitButton, this.git, { watch, done: gitDone }));
+  }
+
+  update(row, item) {
+    const state = this.git && !item.up ? this.git.untracked ? "Untracked" : this.git.marks[item.name] ?? "" : "";
+    if ((row.dataset.git ?? "") === state) return;
+    row.dataset.git = state;
+    row.querySelector(".git-mark")?.remove();
+    if (state) row.querySelector(".ex-name").after(stateMark(state, item.dir));
+    row.setAttribute("aria-label", this.label(item) + (state ? `, git: ${stateName(state)}` : ""));
+  }
+
+  label(item) {
+    return item.up ? t("O složku výš") : `${item.name}, ${item.dir ? t("složka") : size(item.size)}, ${time(item.time)}`;
   }
 
   refresh(select) { return this.path ? this.open(this.path, select) : Promise.resolve(false); }
@@ -182,7 +226,7 @@ class Panel extends VirtualList {
     const row = el("div", { draggable: !item.up });
     row.classList.toggle("hidden-file", !!item.hidden);
     const kind = item.up ? "arrow-up" : item.dir ? "folder" : item.archive ? "archive" : "file";
-    row.setAttribute("aria-label", item.up ? t("O složku výš") : `${item.name}, ${item.dir ? t("složka") : size(item.size)}, ${time(item.time)}`);
+    row.setAttribute("aria-label", this.label(item));
     row.append(el("span", { className: "ex-icon" }, icon(kind)), el("span", { className: "ex-name", title: item.name }, item.name),
       el("span", { className: "ex-size" }, item.dir ? "" : size(item.size)), el("span", { className: "ex-time" }, item.time ? time(item.time) : ""));
     return row;
@@ -449,6 +493,13 @@ function placesMenu(panel) {
   ]);
 }
 
+/** Po příkazu gitu se načtou panely v repozitáři. Když složka na druhé větvi není, otevře se jeho kořen. */
+async function gitDone(repository) {
+  const inside = panels.filter(p => p.path === repository || p.path.startsWith(repository.replace(/[\\/]?$/, p.separator)));
+  await Promise.all(inside.map(async p => await p.refresh() || await p.open(repository)));
+  active.list.focus();
+}
+
 const lastName = path => path.split(/[\\/|]/).filter(Boolean).at(-1) ?? path;
 const pinMenu = path => sidebar.pinMenu(path, lastName(path));
 
@@ -521,6 +572,7 @@ addEventListener("keydown", e => {
   if (e.ctrlKey && e.key.toLowerCase() === "l") { e.preventDefault(); layout(!root.classList.contains("single")); }
   else if (e.ctrlKey && e.key.toLowerCase() === "b") { e.preventDefault(); commands.tree(); }
   else if (e.ctrlKey && e.key.toLowerCase() === "h") { e.preventDefault(); commands.hidden(); }
+  else if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "g") { e.preventDefault(); active.openGit(); }
   else if (e.ctrlKey && e.key.toLowerCase() === "d") { e.preventDefault(); e.shiftKey ? commands.compareFiles() : commands.compareFolders(); }
   else if (e.ctrlKey) return;
   else if (keys[e.key]) {

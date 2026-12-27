@@ -411,6 +411,60 @@ public sealed class GitMergeTests : GitRemovingTest
 	}
 
 	[Fact]
+	public async Task Rebase_can_be_continued_after_a_conflict_and_aborted()
+	{
+		GitBranch main = new("main", false, false);
+		Git("switch", "-q", "-c", "other");
+		_t.Write("repo/a.txt", "jejich\n");
+		Git("commit", "-qam", "konflikt");
+		_t.Write("repo/c.txt", "c");
+		Git("add", "-A");
+		Git("commit", "-qm", "čistý");
+		string before = Git("rev-parse", "HEAD");
+		Git("switch", "-q", "main");
+		_t.Write("repo/a.txt", "naše\n");
+		Git("commit", "-qam", "hlavní");
+		Git("switch", "-q", "other");
+		Assert.False(await GitClient.IsRebasingAsync(Root));
+
+		Assert.Contains("rebase", (await Assert.ThrowsAsync<IOException>(() => GitClient.RebaseAsync(Root, main))).Message);
+		Assert.True(await GitClient.IsRebasingAsync(Root));
+		Assert.Contains("a.txt", (await Assert.ThrowsAsync<IOException>(() => GitClient.ContinueRebaseAsync(Root))).Message);
+		await GitClient.AbortRebaseAsync(Root);
+		Assert.False(await GitClient.IsRebasingAsync(Root));
+		Assert.Equal(before, Git("rev-parse", "HEAD"));
+
+		await Assert.ThrowsAsync<IOException>(() => GitClient.RebaseAsync(Root, main));
+		_t.Write("repo/a.txt", "obojí\n");
+		await GitClient.ContinueRebaseAsync(Root);
+		Assert.False(await GitClient.IsRebasingAsync(Root));
+		Assert.Equal("other", (await Status()).Branch);
+		Assert.Equal("čistý\nkonflikt\nhlavní\nprvní", Git("log", "--format=%s"));
+
+		// Řešení, po kterém z commitu nic nezbude, rebase taky dokončí.
+		Git("reset", "-q", "--hard", before);
+		await Assert.ThrowsAsync<IOException>(() => GitClient.RebaseAsync(Root, main));
+		_t.Write("repo/a.txt", "naše\n");
+		await GitClient.ContinueRebaseAsync(Root);
+		Assert.Equal("čistý\nhlavní\nprvní", Git("log", "--format=%s"));
+	}
+
+	[Fact]
+	public async Task Rebase_of_pushed_commits_is_recognised()
+	{
+		AddServer();
+		GitBranch main = new("main", false, false);
+		Git("switch", "-q", "-c", "other");
+		_t.Write("repo/c.txt", "c");
+		Git("add", "-A");
+		Git("commit", "-qm", "druhý");
+		Assert.False(await GitClient.RebaseRewritesPushedAsync(Root, main));
+		await GitClient.PushAsync(Root);
+		Assert.True(await GitClient.RebaseRewritesPushedAsync(Root, main));
+		Assert.False(await GitClient.RebaseRewritesPushedAsync(Root, new GitBranch("origin/other", true, false)));
+	}
+
+	[Fact]
 	public async Task Merged_branch_is_recognised_and_deleted()
 	{
 		GitBranch other = new("other", false, false);

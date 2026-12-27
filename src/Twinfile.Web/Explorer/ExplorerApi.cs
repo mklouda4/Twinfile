@@ -334,6 +334,8 @@ public static class ExplorerApi
             return await Comparisons.DiffAsync(leftFolder.FileSystem, l[0], rightFolder.FileSystem, r[0], space == true, ct);
         });
 
+        api.MapGit();
+
         api.MapGet("/texts", () => new { language = L.Language, culture = L.Culture.Name, texts = L.Load(L.Language) });
         api.MapPost("/language", (LanguageRequest request, HttpContext context) =>
         {

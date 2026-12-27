@@ -29,6 +29,7 @@
 .layout:not(.menu-open) .menu-backdrop { display: none; }
 .sidebar { display: flex; flex-direction: column; }
 .sidebar-end { margin-top: auto; padding-top: var(--space-4); display: grid; gap: var(--space-3); justify-items: start; }
+.offline { max-width: 32rem; margin: 12dvh auto; padding: var(--space-4); display: grid; gap: var(--space-3); justify-items: center; text-align: center; }
 .plain { max-width: 36rem; margin-inline: auto; }
 
 .folder-card { display: flex; align-items: center; gap: var(--space-3); color: var(--color-text); }
@@ -158,7 +159,55 @@ html:has(.explorer) { scrollbar-gutter: auto; }
 .ex-size, .ex-time { white-space: nowrap; padding-inline: var(--space-2); }
 .ex-size { text-align: end; }
 .ex-row:not(.marked) :is(.ex-size, .ex-time) { color: var(--color-text-muted); }
-.ex-status { padding: var(--space-1) var(--space-3); border-top: 1px solid var(--color-border); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ex-foot { display: flex; align-items: center; min-height: 1.875rem; padding-inline: var(--space-3) var(--space-1); border-top: 1px solid var(--color-border); }
+.ex-status { flex: 1; min-width: 5rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Čáry grafu potřebují víc rozlišitelných barev, než má design systém. */
+:root {
+  --graph-0: light-dark(#0b6e75, #4fc3cc); --graph-1: light-dark(#b3541e, #f0955c); --graph-2: light-dark(#6a4fb3, #b09cf0); --graph-3: light-dark(#2f7d32, #7bd296);
+  --graph-4: light-dark(#b0246b, #f07db4); --graph-5: light-dark(#1f62b5, #7db2f5); --graph-6: light-dark(#8a6a00, #e0c050);
+}
+.ex-git { flex: 0 1 auto; min-width: 0; font-weight: var(--font-weight-medium); }
+.ex-git .icon { flex: none; width: 0.875rem; height: 0.875rem; }
+.git-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ex-git .muted { white-space: nowrap; }
+.git-mark { grid-column: 2; grid-row: 1; justify-self: end; padding-inline: var(--space-2); background: inherit; font-weight: var(--font-weight-semibold); }
+.ex-row:has(> .git-mark) .ex-name { grid-column: 2; grid-row: 1; padding-inline-end: 1.75rem; }
+:is(.git-mark, .git-state)[data-state="Modified"] { color: var(--color-warn); }
+:is(.git-mark, .git-state):is([data-state="Added"], [data-state="Renamed"]) { color: var(--color-ok); }
+:is(.git-mark, .git-state):is([data-state="Deleted"], [data-state="Conflicted"]) { color: var(--color-err); }
+:is(.git-mark, .git-state)[data-state="Untracked"] { color: var(--color-text-muted); }
+
+.git-window .tabs { flex: none; margin: 0; overflow-y: hidden; }
+.git-page { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.git-page[hidden] { display: none; }
+.git-page textarea { flex: none; resize: vertical; }
+.git-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.git-conflicts { max-height: 40dvh; overflow-y: auto; overflow-wrap: anywhere; }
+.git-foot input { flex: 1; min-width: 10rem; }
+.git-change { grid-template-columns: 1.75rem 7rem minmax(0, 1fr); }
+.git-changes .ex-row.marked { background: none; color: inherit; font-weight: inherit; }
+.git-changes .ex-row.marked:hover { background: var(--color-surface-sunken); }
+.git-check { display: grid; place-items: center; width: 1rem; height: 1rem; border: 1px solid var(--color-control-border); border-radius: var(--radius-sm); }
+.git-check .icon { visibility: hidden; width: 0.75rem; height: 0.75rem; stroke-width: 3; }
+.ex-row.marked .git-check { background: var(--color-accent); border-color: var(--color-accent); color: var(--color-on-accent); }
+.ex-row.marked .git-check .icon { visibility: visible; }
+.git-file { grid-template-columns: 7rem minmax(0, 1fr); padding-inline-start: var(--space-2); }
+.git-branch-row { grid-template-columns: 1.75rem minmax(0, 1fr) auto; padding-inline-end: var(--space-2); }
+.git-commit { grid-template-columns: var(--graph) minmax(0, 1fr) 10rem 9.5rem 5rem; }
+.git-graph { width: 100%; height: var(--ex-row); margin-block: -1px; overflow: hidden; }
+.git-graph path { fill: none; stroke: var(--line); stroke-width: 2; }
+.git-graph circle { fill: var(--line); stroke: var(--line); stroke-width: 2; }
+.git-graph .merge { fill: var(--color-surface); }
+.git-subject { overflow: hidden; display: flex; align-items: center; gap: var(--space-1); min-width: 0; padding-inline: var(--space-1); }
+.git-subject > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.git-subject > .git-ref { flex: none; max-width: min(12rem, 60%); padding-inline: var(--space-1); border: 1px solid var(--line); border-radius: var(--radius-sm); font-size: var(--font-size-xs); }
+.git-subject > :last-child { flex: 1 1 8rem; }
+.git-author, .git-time, .git-id { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-inline: var(--space-1); color: var(--color-text-muted); }
+.git-id { font-size: var(--font-size-xs); }
+.git-detail { flex: 0 0 35%; min-height: 0; display: grid; grid-template-columns: 2fr 3fr; gap: var(--space-3); }
+.git-detail .ex-list { border-block: 0; }
+.git-message { margin: 0; overflow: auto; padding: var(--space-2); white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: var(--font-size-sm); background: var(--color-surface-sunken); border-radius: var(--radius-md); }
 
 .ex-jobs, .ex-uploads { display: grid; gap: var(--space-1); max-height: 30dvh; overflow-y: auto; }
 .ex-jobs:empty, .ex-uploads:empty { display: none; }
@@ -225,6 +274,9 @@ html:has(.explorer) { scrollbar-gutter: auto; }
   .cmp-row { grid-template-columns: 1.75rem minmax(0, 1fr) 9.5rem; }
   .cmp-state { display: none; }
   .diff-row { grid-template-columns: 2.5rem minmax(0, 1fr) 2.5rem minmax(0, 1fr); }
+  .git-commit { grid-template-columns: var(--graph) minmax(0, 1fr) 9rem; }
+  .git-author, .git-id { display: none; }
+  .git-detail { grid-template-columns: minmax(0, 1fr); grid-template-rows: 2fr 3fr; flex-basis: 45%; }
 }
 @container (max-width: 30rem) {
   .ex-row, .ex-head { --ex-columns: 1.75rem minmax(0, 1fr) 5rem; }

@@ -55,7 +55,10 @@
                     <button type="button" data-sort="time">@L.T("Změněno")</button>
                 </div>
                 <div class="ex-list" role="listbox" tabindex="0" aria-multiselectable="true" aria-label="@(side + L.T(", soubory"))" aria-describedby="ex-help"><div class="ex-rows" role="presentation"></div></div>
-                <div class="ex-status small muted"></div>
+                <div class="ex-foot">
+                    <span class="ex-status small muted"></span>
+                    <button class="btn small ghost ex-git" type="button" aria-haspopup="menu" hidden></button>
+                </div>
             </section>
         }
     </div>

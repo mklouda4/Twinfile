@@ -15,6 +15,8 @@ Otevře v prohlížeči správce se dvěma panely: disky, síťová sdílení (`
 - Skryté soubory (`Ctrl+H`) se standardně neukazují ani neporovnávají, stejně jako v desktopu.
 - Vlastní rychlý přístup: špendlík v adresním řádku, pravé tlačítko na složce nebo „…“ ve stromu připne složku do Rychlého přístupu či vlastní sekce.
 - Servery SFTP, FTPS, FTP, SMB a S3 se přidávají ve stromu u skupiny Servery. Cesta na serveru se píše `Jméno|/složka`, sdílená složka se otevírá přímo jako `\\server\sdílení`. U SFTP se při prvním připojení potvrzuje otisk klíče, u FTPS otisk certifikátu, když za něj neručí známá autorita. Uložená hesla šifruje Windows pro aktuální účet a do prohlížeče se neposílají.
+- Git: v repozitáři na místním disku nebo sdílení je dole v panelu větev a počet změn, v seznamu značky u změněných souborů. Kliknutí (`Ctrl+Shift+G`) nabídne přepnutí větve, fetch, pull, push a odložení změn. Okno Gitu má záložky Změny (rozdíl, commit s výběrem souborů, zahození do koše), Historie (graf větví a detail commitu) a Větve (založení, sloučení, rebase, smazání). Hesla web nezná; push a pull používají přihlášení uložené v Gitu.
+- Rebase při konfliktu zůstane rozdělaný: uprav soubory označené jako konflikt a v nabídce Gitu dej Pokračovat v rebase, nebo ho zruš.
 - Kliknutí na složku v cestě ji otevře, kliknutí vedle ní nebo na poslední část cestu upraví.
 - Server odpojí tlačítko vedle cesty nebo Odpojit v nabídce serveru; panely se vrátí do domovské složky. Když se serverem zrovna něco pracuje, web se nejdřív zeptá. Zavření stránky v prohlížeči server neodpojí.
 - Připnuté složky, sekce a servery z desktopu jsou vidět i tady, ale upravují se v desktopu. Co přidáš na webu, je v `%APPDATA%\Twinfile\web.json` a desktop to neukazuje.
@@ -25,7 +27,16 @@ Otevře v prohlížeči správce se dvěma panely: disky, síťová sdílení (`
 - Měnit něco jde jen s vlastní hlavičkou `X-Twinfile`, kterou cizí stránka v prohlížeči nepřidá.
 - Smazat natrvalo jde jen po výslovném potvrzení. Koš mají jen pevné disky.
 - Cesta dovnitř archivu se píše `D:\a.zip|/složka`.
-- Chybí: výpis sdílení na samotném `\\server`, Git a štítky. SFTP a FTP zatím nejsou vyzkoušené proti skutečnému serveru.
+- Chybí: výpis sdílení na samotném `\\server`, štítky a příkazová řádka. SFTP a FTP zatím nejsou vyzkoušené proti skutečnému serveru.
+
+### Instalace jako aplikace (PWA)
+
+V Chrome a Edge ji nabídne ikona v adresním řádku, na iPhonu Sdílet a Přidat na plochu. Twinfile pak má vlastní okno a ikonu.
+
+- Bez běžícího webu aplikace jen oznámí, že neběží. V prohlížeči se ukládá jen tahle stránka a její vzhled, žádné soubory ani výpisy složek.
+- Aplikaci jde nainstalovat jen z `localhost` nebo z adresy `https`.
+- Přihlášení platí do ukončení webu, nejdéle 30 dní, i po zavření prohlížeče. Po restartu webu ho jednou otevři zástupcem Twinfile Web (nebo adresou s klíčem), pak funguje i nainstalovaná aplikace.
+- S jiným portem nebo jménem jde o jinou aplikaci, instaluj ji proto z adresy, kterou budeš používat.
 
 ### Spouštění po přihlášení
 

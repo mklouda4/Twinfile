@@ -114,6 +114,75 @@ public static class GitClient
 		return RunAsync(root, ct, "merge", "--abort");
 	}
 
+	/// <summary>Přehraje commity aktuální větve nad jinou větev. Při konfliktu zůstane rebase rozdělaný.</summary>
+	public static Task RebaseAsync(string root, GitBranch branch, CancellationToken ct = default)
+	{
+		return RebaseStepAsync(root, ct, FullName(branch));
+	}
+
+	/// <summary>Soubory vezme tak, jak teď jsou; v žádném nesmí zůstat značky konfliktu.</summary>
+	public static async Task ContinueRebaseAsync(string root, CancellationToken ct = default)
+	{
+		GitSnapshot status = await StatusAsync(root, ct) ?? throw new IOException(L.T("Tahle složka není v repozitáři Gitu."));
+		foreach (GitChange change in status.Changes.Where(c => c.State == GitState.Conflicted))
+		{
+			string file = Path.Combine(root, change.Path.Replace('/', Path.DirectorySeparatorChar));
+			if (File.Exists(file) && await HasConflictMarksAsync(file, ct))
+			{
+				throw new IOException(L.F($"V souboru „{change.Path}“ je pořád konflikt. Vyřeš ho a pak pokračuj."));
+			}
+		}
+		// Rebase začíná jen bez rozdělaných změn, takže všechno změněné patří k řešení konfliktu.
+		await RunAsync(root, ct, "add", "-u");
+		await RebaseStepAsync(root, ct, "--continue");
+	}
+
+	public static Task AbortRebaseAsync(string root, CancellationToken ct = default)
+	{
+		return RunAsync(root, ct, "rebase", "--abort");
+	}
+
+	public static async Task<bool> IsRebasingAsync(string root, CancellationToken ct = default)
+	{
+		Result result = await StartAsync(root, null, ct, "rev-parse", "--git-path", "rebase-merge", "--git-path", "rebase-apply");
+		return result.ExitCode == 0 && result.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries).Any(p => Directory.Exists(Path.Combine(root, p.TrimEnd('\r'))));
+	}
+
+	/// <summary>Přepsal by rebase i commity, které už jsou na serveru? Obyčejný push by pak neprošel.</summary>
+	public static async Task<bool> RebaseRewritesPushedAsync(string root, GitBranch branch, CancellationToken ct = default)
+	{
+		Result pushed = await StartAsync(root, null, ct, "merge-base", "HEAD", "@{upstream}");
+		return pushed.ExitCode == 0 && (await RunAsync(root, ct, "rev-list", "--count", pushed.Text.Trim(), "^" + FullName(branch))).Trim() != "0";
+	}
+
+	private static async Task RebaseStepAsync(string root, CancellationToken ct, string what)
+	{
+		try
+		{
+			await RunAsync(root, ct, "rebase", what);
+		}
+		catch (IOException) when (!ct.IsCancellationRequested)
+		{
+			if (await IsRebasingAsync(root, ct) && (await StatusAsync(root, ct))?.Changes.Any(c => c.State == GitState.Conflicted) == true)
+			{
+				throw new IOException(L.T("Některé změny si odporují. Uprav soubory označené jako konflikt a pak dej Pokračovat v rebase, nebo rebase zruš."));
+			}
+			throw;
+		}
+	}
+
+	private static async Task<bool> HasConflictMarksAsync(string file, CancellationToken ct)
+	{
+		await foreach (string line in File.ReadLinesAsync(file, ct))
+		{
+			if (line.StartsWith("<<<<<<< ", StringComparison.Ordinal) || line.StartsWith(">>>>>>> ", StringComparison.Ordinal))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
 	/// <summary>Jsou všechny commity větve i v té aktuální? Pokud ne, smazáním by se ztratily.</summary>
 	public static async Task<bool> IsMergedAsync(string root, GitBranch branch, CancellationToken ct = default)
 	{
@@ -356,7 +425,7 @@ public static class GitClient
 	/// <summary>Jen příkazy, které spustil uživatel. Pouhé prohlížení repozitáře se k serveru připojit nesmí.</summary>
 	private static bool MayDownload(string[] args)
 	{
-		return args.First(a => !a.StartsWith('-')) is "fetch" or "pull" or "push" or "switch" or "merge" or "stash" or "add" or "commit" or "restore";
+		return args.First(a => !a.StartsWith('-')) is "fetch" or "pull" or "push" or "switch" or "merge" or "rebase" or "stash" or "add" or "commit" or "restore";
 	}
 
 	private static async Task<Result> StartAsync(string directory, string? input, CancellationToken ct, params string[] args)

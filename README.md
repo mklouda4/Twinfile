@@ -14,7 +14,7 @@ Správce souborů se dvěma panely po vzoru Total Commanderu a Průzkumníka, ja
 - **Porovnání souborů:** po řádcích, volitelně bez ohledu na mezery.
 - **Prohlížeč velkých souborů:** text i šestnáctkové zobrazení, volba kódování, hledání.
 - **Hledání souborů:** podle názvu i obsahu.
-- **Git:** stav souborů v repozitáři. Kliknutí na větev dole nabídne přepnutí a založení větve, fetch, pull, push, odložení změn, commit s výběrem souborů, zahození změn, sloučení a smazání větve a historii s grafem větví a detailem commitu.
+- **Git:** stav souborů v repozitáři. Kliknutí na větev dole nabídne přepnutí a založení větve, fetch, pull, push, odložení změn, commit s výběrem souborů, zahození změn, sloučení, rebase a smazání větve a historii s grafem větví a detailem commitu.
 - **Štítky:** barevné označení souborů.
 - **Příkazová řádka a terminál** přímo v okně, ve složce na SFTP i terminál na serveru.
 - **Náhrada Průzkumníka:** složky, disky a `Win+E` se můžou otevírat v Twinfile, [návod](docs/windows.md).

@@ -156,11 +156,26 @@ public sealed class Comparisons(IHostApplicationLifetime lifetime)
         }
         if (await ReadTextAsync(leftFs, left, ct) is { } a && await ReadTextAsync(rightFs, right, ct) is { } b)
         {
-            IReadOnlyList<DiffRow> rows = await Task.Run(() => TextDiff.Compare(TextDiff.SplitLines(a), TextDiff.SplitLines(b), ignoreSpace), ct);
-            // Shodný řádek se posílá jen jednou.
-            return new DiffResult(true, rows.Select(r => new object?[] { (int)r.Kind, r.LeftNumber, r.Left, r.RightNumber, r.Kind == DiffKind.Same && r.Left == r.Right ? null : r.Right }), null, left.Size, right.Size);
+            return await Task.Run(() => TextResult(a, b, ignoreSpace, left.Size, right.Size), ct);
         }
         return new DiffResult(false, null, await FolderComparer.FirstDifferenceAsync(leftFs, left, rightFs, right, ct), left.Size, right.Size);
+    }
+
+    public static async Task<DiffResult> DiffAsync(byte[] left, byte[] right, bool ignoreSpace, CancellationToken ct)
+    {
+        if (Decode(left) is { } a && Decode(right) is { } b)
+        {
+            return await Task.Run(() => TextResult(a, b, ignoreSpace, left.Length, right.Length), ct);
+        }
+        int same = left.AsSpan().CommonPrefixLength(right);
+        return new DiffResult(false, null, same == left.Length && same == right.Length ? null : same, left.Length, right.Length);
+    }
+
+    private static DiffResult TextResult(string a, string b, bool ignoreSpace, long leftSize, long rightSize)
+    {
+        IReadOnlyList<DiffRow> rows = TextDiff.Compare(TextDiff.SplitLines(a), TextDiff.SplitLines(b), ignoreSpace);
+        // Shodný řádek se posílá jen jednou.
+        return new DiffResult(true, rows.Select(r => new object?[] { (int)r.Kind, r.LeftNumber, r.Left, r.RightNumber, r.Kind == DiffKind.Same && r.Left == r.Right ? null : r.Right }), null, leftSize, rightSize);
     }
 
     /// <summary>Text souboru, nebo null, když je moc velký nebo to text není.</summary>
@@ -185,7 +200,11 @@ public sealed class Comparisons(IHostApplicationLifetime lifetime)
                 memory.Write(buffer, 0, read);
             }
         }
-        byte[] data = memory.ToArray();
+        return Decode(memory.ToArray());
+    }
+
+    private static string? Decode(byte[] data)
+    {
         if (data is [0xFF, 0xFE, ..])
         {
             return Encoding.Unicode.GetString(data, 2, data.Length - 2);

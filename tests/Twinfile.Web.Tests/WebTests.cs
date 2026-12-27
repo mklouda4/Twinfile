@@ -63,6 +63,26 @@ public sealed class WebTests : IDisposable
     }
 
     [Fact]
+    public async Task Can_be_installed_as_an_app()
+    {
+        // Prohlížeč si tyhle soubory bere i bez přihlášení.
+        HttpClient client = Client(role: null);
+        HttpResponseMessage response = await client.GetAsync("/manifest.webmanifest");
+        Assert.Equal("application/manifest+json", response.Content.Headers.ContentType?.MediaType);
+        Assert.Contains("manifest-src 'self'", response.Headers.GetValues("Content-Security-Policy").Single());
+        using System.Text.Json.JsonDocument manifest = System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        IEnumerable<string> files = manifest.RootElement.GetProperty("icons").EnumerateArray().Select(i => "/" + i.GetProperty("src").GetString());
+
+        // Kdyby jeden soubor chyběl, service worker se vůbec nenainstaluje.
+        string worker = await client.GetStringAsync("/sw.js");
+        string saved = worker.Split("const FILES = [")[1].Split(']')[0].Replace("OFFLINE", "\"/offline.html\"");
+        foreach (string file in files.Concat(saved.Split(',').Select(f => f.Trim().Trim('"'))))
+        {
+            Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(file)).StatusCode);
+        }
+    }
+
+    [Fact]
     public void Does_not_start_without_sign_in_settings()
     {
         using WebApplicationFactory<Program> host = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>

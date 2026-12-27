@@ -14,6 +14,9 @@
     document.querySelector("[data-menu]")?.setAttribute("aria-expanded", String(open));
   };
 
+  // Instalace jako aplikace; bez podpory v prohlížeči web funguje dál jako obyčejná stránka.
+  if ("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => { }));
+
   apply();
   addEventListener("DOMContentLoaded", apply);
   addEventListener("storage", e => { if (e.key === key) { choice = e.newValue ?? "auto"; apply(); } });

@@ -587,6 +587,86 @@ public sealed class ExplorerTests : IDisposable
     }
 
     [Fact]
+    public async Task Git_shows_changes_commits_and_switches_branches()
+    {
+        string root = _t["repo"];
+        _t.Write("repo/složka/a.txt", "a\n");
+        _t.Write("repo/b.txt", "b\n");
+        Git("init", "-q", "-b", "main");
+        foreach ((string key, string value) in new[] { ("user.name", "Test"), ("user.email", "test@example.invalid"), ("commit.gpgsign", "false"), ("core.hooksPath", "nic"), ("core.autocrlf", "false") })
+        {
+            Git("config", key, value);
+        }
+        Git("add", "-A");
+        Git("commit", "-qm", "první");
+        _t.Write("repo/složka/a.txt", "a2\n");
+        _t.Write("repo/c.txt", "c\n");
+
+        JsonElement status = await Get("git?path=" + Uri.EscapeDataString(root));
+        Assert.Equal(("main", 2), (status.GetProperty("branch").GetString(), status.GetProperty("changed").GetInt32()));
+        Assert.Equal("""{"složka":"Modified","c.txt":"Untracked"}""", Text(status.GetProperty("marks")));
+        Assert.Equal("""{"a.txt":"Modified"}""", Text((await Get("git?path=" + Uri.EscapeDataString(_t["repo/složka"]))).GetProperty("marks")));
+        Assert.Equal(HttpStatusCode.NoContent, (await Client().GetAsync("/api/git?path=" + Uri.EscapeDataString(_t["a"]))).StatusCode);
+
+        string query = "root=" + Uri.EscapeDataString(root);
+        Assert.Equal(2, (await Get("git/changes?" + query)).GetProperty("changes").GetArrayLength());
+        JsonElement diff = await Get($"git/diff?{query}&path={Uri.EscapeDataString("složka/a.txt")}");
+        Assert.Equal("a|a2", diff.GetProperty("rows")[0][2].GetString() + "|" + diff.GetProperty("rows")[0][4].GetString());
+        // Soubor, který se nezměnil, ani cesta ven z repozitáře se nevydají.
+        foreach (string path in new[] { "b.txt", "../a/x.txt" })
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, (await Client().GetAsync($"/api/git/diff?{query}&path={Uri.EscapeDataString(path)}")).StatusCode);
+        }
+
+        await Send("git/commit", new { root, paths = new[] { "složka/a.txt" }, message = " " }, HttpStatusCode.BadRequest);
+        await Send("git/commit", new { root, paths = new[] { "nic.txt" }, message = "x" }, HttpStatusCode.BadRequest);
+        await Send("git/commit", new { root = _t["a"], paths = new[] { "x.txt" }, message = "x" }, HttpStatusCode.BadRequest);
+        await Send("git/commit", new { root, paths = new[] { "složka/a.txt" }, message = "druhý" }, HttpStatusCode.NoContent);
+        await Send("git/discard", new { root, paths = new[] { "c.txt" }, permanent = true }, HttpStatusCode.NoContent);
+        Assert.False(File.Exists(_t["repo/c.txt"]));
+
+        JsonElement commit = (await Get("git/log?" + query))[0].GetProperty("commit");
+        Assert.Equal("druhý", commit.GetProperty("subject").GetString());
+        string ids = $"&id={commit.GetProperty("id").GetString()}&parent={commit.GetProperty("parents")[0].GetString()}";
+        Assert.Equal("složka/a.txt", (await Get("git/show?" + query + ids)).GetProperty("files")[0].GetProperty("path").GetString());
+        Assert.True((await Get($"git/diff?{query}{ids}&path={Uri.EscapeDataString("složka/a.txt")}")).GetProperty("text").GetBoolean());
+        Assert.Equal(HttpStatusCode.BadRequest, (await Client().GetAsync($"/api/git/show?{query}&id=--output=x")).StatusCode);
+
+        await Run("git/run", new { root, action = "create", branch = "nová" });
+        Assert.Equal("nová", (await Get("git?path=" + Uri.EscapeDataString(root))).GetProperty("branch").GetString());
+        await Run("git/run", new { root, action = "rebase", branch = "main" });
+        await Run("git/run", new { root, action = "switch", branch = "main" });
+        await Send("git/run", new { root, action = "switch", branch = "--detach" }, HttpStatusCode.BadRequest);
+        await Send("git/run", new { root, action = "gc" }, HttpStatusCode.BadRequest);
+        Assert.True((await Get($"git/merged?{query}&branch={Uri.EscapeDataString("nová")}")).GetProperty("merged").GetBoolean());
+        await Run("git/run", new { root, action = "delete", branch = "nová" });
+        Assert.Equal(1, (await Get("git/branches?" + query)).GetProperty("branches").GetArrayLength());
+
+        foreach (string file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
+        {
+            // Objekty gitu jsou jen pro čtení a úklid by je na Windows nesmazal.
+            File.SetAttributes(file, FileAttributes.Normal);
+        }
+
+        Task<JsonElement> Get(string path) => Client().GetFromJsonAsync<JsonElement>("/api/" + path);
+
+        static string Text(JsonElement element) => Regex.Unescape(element.GetRawText());
+
+        async Task Send(string path, object body, HttpStatusCode expected)
+        {
+            HttpResponseMessage response = await Client().PostAsJsonAsync("/api/" + path, body);
+            Assert.True(response.StatusCode == expected, $"{path}: {response.StatusCode} {await response.Content.ReadAsStringAsync()}");
+        }
+
+        void Git(params string[] args)
+        {
+            using System.Diagnostics.Process process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("git", args) { WorkingDirectory = root, CreateNoWindow = true })!;
+            process.WaitForExit();
+            Assert.Equal(0, process.ExitCode);
+        }
+    }
+
+    [Fact]
     public async Task Path_is_split_into_folders_that_can_be_opened()
     {
         JsonElement[] parts = [.. (await List(_t["a"])).GetProperty("parts").EnumerateArray()];

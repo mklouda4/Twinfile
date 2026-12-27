@@ -71,7 +71,8 @@ public sealed class GitWindow : Window
 	/// <summary>Soubory na disku se změnily.</summary>
 	public event Action? Discarded;
 
-	public GitWindow(AppState state, string root)
+	/// <param name="history">Otevřít rovnou historii.</param>
+	public GitWindow(AppState state, string root, bool history = false)
 	{
 		_state = state;
 		_root = root;
@@ -98,6 +99,7 @@ public sealed class GitWindow : Window
 		TabControl tabs = new TabControl { Margin = new Thickness(12.0) };
 		tabs.Items.Add(new TabItem { FontSize = 15.0, MinHeight = 34.0, Header = L.T("Změny"), Content = ChangesPage() });
 		tabs.Items.Add(new TabItem { FontSize = 15.0, MinHeight = 34.0, Header = L.T("Historie"), Content = HistoryPage() });
+		tabs.SelectedIndex = history ? 1 : 0;
 		DockPanel.SetDock(_error, Dock.Bottom);
 		_error.Margin = new Thickness(12.0, 0.0, 12.0, 12.0);
 		Content = new DockPanel { Children = { _error, tabs } };
@@ -160,7 +162,14 @@ public sealed class GitWindow : Window
 		Opened += async (_, _) =>
 		{
 			await GuardAsync(LoadAsync);
-			_message.Focus();
+			if (history)
+			{
+				_history.Focus();
+			}
+			else
+			{
+				_message.Focus();
+			}
 		};
 	}
 

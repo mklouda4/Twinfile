@@ -28,8 +28,9 @@ public partial class MainWindow
 		bool hasStash = await Task.Run(() => GitClient.HasStashAsync(root));
 
 		bool merging = await Task.Run(() => GitClient.IsMergingAsync(root));
+		bool rebasing = await Task.Run(() => GitClient.IsRebasingAsync(root));
 
-		MenuItem switchTo = new MenuItem { Header = L.T("Přepnout větev"), IsEnabled = branches.Any(b => !b.Current) };
+		MenuItem switchTo = new MenuItem { Header = L.T("Přepnout větev"), IsEnabled = !rebasing && branches.Any(b => !b.Current) };
 		foreach (GitBranch branch in branches)
 		{
 			MenuItem item = Item(branch.Name, () => GitJobAsync(panel, root, L.F($"Přepínám na {branch.Name}"), ct => GitClient.SwitchAsync(root, branch, ct)));
@@ -38,11 +39,13 @@ public partial class MainWindow
 			item.IsEnabled = !branch.Current;
 			switchTo.Items.Add(item);
 		}
-		MenuItem merge = new MenuItem { Header = L.T("Sloučit do aktuální větve"), IsEnabled = !merging && branches.Any(b => !b.Current) };
+		MenuItem merge = new MenuItem { Header = L.T("Sloučit do aktuální větve"), IsEnabled = !merging && !rebasing && branches.Any(b => !b.Current) };
+		MenuItem rebase = new MenuItem { Header = L.T("Rebase na větev"), IsEnabled = merge.IsEnabled };
 		MenuItem delete = new MenuItem { Header = L.T("Smazat větev"), IsEnabled = branches.Any(b => !b.Current && !b.Remote) };
 		foreach (GitBranch branch in branches.Where(b => !b.Current))
 		{
 			merge.Items.Add(Item(branch.Name, () => GitJobAsync(panel, root, L.F($"Slučuji {branch.Name}"), ct => GitClient.MergeAsync(root, branch, ct))));
+			rebase.Items.Add(Item(branch.Name, () => RebaseAsync(panel, root, branch)));
 			if (!branch.Remote)
 			{
 				delete.Items.Add(Item(branch.Name, () => DeleteBranchAsync(panel, root, branch)));
@@ -55,13 +58,20 @@ public partial class MainWindow
 
 		MenuFlyout menu = new MenuFlyout { Placement = PlacementMode.TopEdgeAlignedRight };
 		menu.Items.Add(Item(L.T("Změny a commit…"), () => OpenGitWindow(panel, root)));
+		menu.Items.Add(Item(L.T("Historie…"), () => OpenGitWindow(panel, root, history: true)));
 		menu.Items.Add(new Separator());
 		menu.Items.Add(switchTo);
 		menu.Items.Add(Item(L.T("Nová větev…"), () => NewBranchAsync(panel, root)));
 		menu.Items.Add(merge);
+		menu.Items.Add(rebase);
 		if (merging)
 		{
 			menu.Items.Add(Item(L.T("Zrušit slučování…"), () => AbortMergeAsync(panel, root)));
+		}
+		if (rebasing)
+		{
+			menu.Items.Add(Item(L.T("Pokračovat v rebase…"), () => ContinueRebaseAsync(panel, root)));
+			menu.Items.Add(Item(L.T("Zrušit rebase…"), () => AbortRebaseAsync(panel, root)));
 		}
 		menu.Items.Add(delete);
 		menu.Items.Add(new Separator());
@@ -116,14 +126,47 @@ public partial class MainWindow
 		}
 	}
 
+	private async Task RebaseAsync(PanelView panel, string root, GitBranch branch)
+	{
+		bool pushed = await Task.Run(() => GitClient.RebaseRewritesPushedAsync(root, branch));
+		string text = L.F($"Přehrát commity aktuální větve nad „{branch.Name}“? Dostanou nová čísla.");
+		if (pushed)
+		{
+			text += "\n" + L.T("Část z nich už je na serveru, takže po rebase neprojde obyčejné odeslání a ostatním se historie rozejde.");
+		}
+		if (await Dialogs.ConfirmAsync(this, L.T("Rebase"), text, L.T("Rebase")))
+		{
+			await GitJobAsync(panel, root, L.F($"Rebase na {branch.Name}"), ct => GitClient.RebaseAsync(root, branch, ct));
+		}
+	}
+
+	private async Task ContinueRebaseAsync(PanelView panel, string root)
+	{
+		GitSnapshot? status = await Task.Run(() => GitClient.StatusAsync(root));
+		string[] conflicts = status?.Changes.Where(c => c.State == GitState.Conflicted).Select(c => c.Path).ToArray() ?? Array.Empty<string>();
+		if (conflicts.Length == 0 || await Dialogs.ConfirmAsync(this, L.T("Pokračovat v rebase"),
+			L.T("Tyto soubory měly konflikt a použijí se tak, jak teď jsou:") + "\n" + string.Join("\n", conflicts.Take(10)) + (conflicts.Length > 10 ? "\n…" : ""), L.T("Pokračovat")))
+		{
+			await GitJobAsync(panel, root, L.T("Pokračuji v rebase"), ct => GitClient.ContinueRebaseAsync(root, ct));
+		}
+	}
+
+	private async Task AbortRebaseAsync(PanelView panel, string root)
+	{
+		if (await Dialogs.ConfirmAsync(this, L.T("Zrušit rebase"), L.T("Vrátit větev do stavu před rebase? Rozpracované řešení konfliktů se zahodí."), L.T("Zrušit rebase")))
+		{
+			await GitJobAsync(panel, root, L.T("Ruším rebase"), ct => GitClient.AbortRebaseAsync(root, ct));
+		}
+	}
+
 	private Task PushAsync(PanelView panel, string root)
 	{
 		return GitJobAsync(panel, root, L.T("Odesílám na server"), ct => GitClient.PushAsync(root, ct));
 	}
 
-	private Task OpenGitWindow(PanelView panel, string root)
+	private Task OpenGitWindow(PanelView panel, string root, bool history = false)
 	{
-		GitWindow window = new GitWindow(_state, root);
+		GitWindow window = new GitWindow(_state, root, history);
 		window.Committed += async (bool push) =>
 		{
 			await GuardAsync(async () =>

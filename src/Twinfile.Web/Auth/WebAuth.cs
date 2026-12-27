@@ -143,14 +143,17 @@ public sealed class LocalKey(string? value, string? host = null)
 
     public bool IsSignedIn(HttpContext context) => Same(context.Request.Cookies[CookieName(context)], Session);
 
-    /// <summary>Otevření s klíčem v adrese přihlásí prohlížeč do ukončení webu.</summary>
+    /// <summary>
+    /// Otevření s klíčem v adrese přihlásí prohlížeč do ukončení webu. Cookie přežije i zavření prohlížeče, jinak by
+    /// se nainstalovaná aplikace po každém zavření nedostala dovnitř.
+    /// </summary>
     public IResult Open(HttpContext context, string? key)
     {
         if (!IsThisComputer(context) || !IsValid(key))
         {
             return Results.Text(LocalOnlyHandler.Help, "text/plain; charset=utf-8", statusCode: StatusCodes.Status401Unauthorized);
         }
-        context.Response.Cookies.Append(CookieName(context), Session, new CookieOptions { HttpOnly = true, SameSite = SameSiteMode.Strict, IsEssential = true });
+        context.Response.Cookies.Append(CookieName(context), Session, new CookieOptions { HttpOnly = true, SameSite = SameSiteMode.Strict, IsEssential = true, MaxAge = TimeSpan.FromDays(30) });
         return Results.LocalRedirect("/explorer");
     }
 }
