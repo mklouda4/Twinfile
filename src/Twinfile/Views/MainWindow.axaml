@@ -13,6 +13,7 @@
   <DockPanel>
     <DockPanel DockPanel.Dock="Top" Margin="8,5,8,1">
       <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="2">
+        <Button x:Name="UpdateButton" Classes="flat" IsVisible="False" Margin="0,0,6,0" />
         <ToggleButton x:Name="HiddenButton" Classes="flat icon">
           <Path Data="M1.5,10 C4.5,4.5 15.5,4.5 18.5,10 C15.5,15.5 4.5,15.5 1.5,10 Z M10,7.5 A2.5,2.5 0 1 1 9.99,7.5 Z" />
         </ToggleButton>

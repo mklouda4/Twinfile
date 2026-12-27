@@ -34,6 +34,8 @@ public sealed class AppState
 
 	public Shortcuts Shortcuts { get; }
 
+	public Updates Updates { get; }
+
 	public AppState(string directory)
 	{
 		_settingsPath = Path.Combine(directory, "settings.json");
@@ -41,6 +43,7 @@ public sealed class AppState
 		Settings.FontSize = Math.Clamp(Settings.FontSize, 10.0, 22.0);
 		Shortcuts = new Shortcuts(Settings);
 		L.Use(Settings.Language);
+		Updates = new Updates(directory, AppInfo.Version);
 		Tags = new TagStore(Path.Combine(directory, "tags.json"));
 	}
 

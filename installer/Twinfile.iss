@@ -86,7 +86,8 @@ Name: "{autoprograms}\Twinfile Web"; Filename: "{app}\Twinfile Web.cmd"; Working
 Name: "{autodesktop}\Twinfile"; Filename: "{app}\Twinfile.exe"; WorkingDir: "{app}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\Twinfile.exe"; Description: "{cm:LaunchProgram,Twinfile}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\Twinfile.exe"; Description: "{cm:LaunchProgram,Twinfile}"; Flags: nowait postinstall skipifsilent; Check: not IsUpdate
+Filename: "{app}\Twinfile.exe"; Flags: nowait; Check: IsUpdate
 
 [UninstallRun]
 ; Vrátí Průzkumníka, jinak by po odinstalaci nešly otevírat složky.
@@ -104,6 +105,28 @@ end;
 function WebInBackground: Boolean;
 begin
   Result := Background;
+end;
+
+{ Spuštěný program nejde otevřít pro zápis. }
+function IsRunning(const Path: String): Boolean;
+var
+  Stream: TFileStream;
+begin
+  Result := False;
+  if not FileExists(Path) then
+    exit;
+  try
+    Stream := TFileStream.Create(Path, fmOpenReadWrite or fmShareDenyNone);
+    Stream.Free;
+  except
+    Result := True;
+  end;
+end;
+
+{ Aktualizace spuštěná z Twinfile (/UPDATE=1): po instalaci ho zase otevře. }
+function IsUpdate: Boolean;
+begin
+  Result := ExpandConstant('{param:UPDATE|0}') = '1';
 end;
 
 function PowerShell(const Arguments: String): Integer;
@@ -135,7 +158,13 @@ begin
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  I: Integer;
 begin
+  { Twinfile se po spuštění aktualizace teprve zavírá. }
+  for I := 1 to 60 do
+    if IsUpdate and IsRunning(ExpandConstant('{app}\Twinfile.exe')) then
+      Sleep(250);
   Background := StopBackground;
   Result := '';
 end;
@@ -156,22 +185,6 @@ begin
   end;
   if (CurStep = ssPostInstall) and Background then
     Exec(ExpandConstant('{sys}\schtasks.exe'), '/run /tn "Twinfile Web"', '', SW_HIDE, ewWaitUntilTerminated, Code);
-end;
-
-{ Spuštěný program nejde otevřít pro zápis. }
-function IsRunning(const Path: String): Boolean;
-var
-  Stream: TFileStream;
-begin
-  Result := False;
-  if not FileExists(Path) then
-    exit;
-  try
-    Stream := TFileStream.Create(Path, fmOpenReadWrite or fmShareDenyNone);
-    Stream.Free;
-  except
-    Result := True;
-  end;
 end;
 
 function WaitForClose(const Path, Text: String): Boolean;

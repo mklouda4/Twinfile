@@ -7,6 +7,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -41,6 +42,11 @@ public partial class SettingsWindow : Window
 
 	private bool _saved;
 
+	private readonly CancellationTokenSource _closed = new CancellationTokenSource();
+
+	/// <summary>Stažený instalátor nové verze, který má hlavní okno po zavření nastavení spustit.</summary>
+	public (Update Update, string Setup)? Downloaded { get; private set; }
+
 	private string SchemeId => TerminalScheme.All[Math.Max(0, SchemeBox.SelectedIndex)].Id;
 
 	public SettingsWindow()
@@ -59,6 +65,10 @@ public partial class SettingsWindow : Window
 		_theme = (ColorTheme.All.Any((ColorTheme t) => t.Id == s.Theme) ? s.Theme : "Default");
 		BuildThemes();
 		BuildNews();
+		ShowUpdate();
+		CheckButton.Click += async (object? _, RoutedEventArgs _) => await UpdateWorkAsync(CheckAsync);
+		UpdateButton.Click += async (object? _, RoutedEventArgs _) => await UpdateWorkAsync(UpdateAsync);
+		Closed += (object? _, EventArgs _) => _closed.Cancel();
 		FontBox.Value = (decimal)s.FontSize;
 		FontBox.ValueChanged += (object? _, NumericUpDownValueChangedEventArgs _) =>
 		{
@@ -90,6 +100,7 @@ public partial class SettingsWindow : Window
 		TypingBox.SelectedIndex = (int)s.Typing;
 		HiddenBox.IsChecked = s.ShowHidden;
 		FolderSizesBox.IsChecked = s.FolderSizes;
+		UpdatesBox.IsChecked = s.CheckUpdates;
 		CommanderSidebarBox.IsChecked = s.CommanderSidebar;
 		ExplorerSidebarBox.IsChecked = s.ExplorerSidebar;
 		QuickBox.IsChecked = s.ShowQuickAccess;
@@ -435,6 +446,86 @@ public partial class SettingsWindow : Window
 		return null;
 	}
 
+	/// <summary>Otevře se rovnou na novinkách, kde je i aktualizace.</summary>
+	public void SelectNews()
+	{
+		Pages.SelectedItem = NewsPage;
+	}
+
+	/// <summary>Přenosná verze a Linux instalátor nemají, tam se jen otevře stránka vydání.</summary>
+	private static bool CanInstall => OperatingSystem.IsWindows() && Updates.IsInstalled(new CurrentUserRegistry(), Environment.ProcessPath);
+
+	private void ShowUpdate(bool isChecked = false)
+	{
+		Update? update = _state.Updates.Available;
+		UpdateNotes.Children.Clear();
+		UpdateButton.IsVisible = update != null;
+		CheckButton.IsVisible = update == null;
+		if (update == null)
+		{
+			UpdateTitle.Text = isChecked ? L.T("Máš poslední verzi.") : "Twinfile " + AppInfo.Version;
+			return;
+		}
+		UpdateTitle.Text = L.F($"Vyšla nová verze {update.Version}");
+		UpdateButton.Content = CanInstall ? L.T("Aktualizovat") : L.T("Otevřít stránku ke stažení");
+		foreach (string line in update.Notes.Split('\n').Where((string l) => l.TrimStart().StartsWith("- ", StringComparison.Ordinal)))
+		{
+			bool isDetail = line.StartsWith(' ');
+			UpdateNotes.Children.Add(new TextBlock
+			{
+				Text = (isDetail ? "• " : "") + line.TrimStart()[2..].Trim().Trim('*'),
+				FontWeight = isDetail ? FontWeight.Normal : FontWeight.DemiBold,
+				TextWrapping = TextWrapping.Wrap
+			});
+		}
+	}
+
+	private async Task UpdateWorkAsync(Func<Task> work)
+	{
+		UpdateProblem.IsVisible = false;
+		UpdateButton.IsEnabled = CheckButton.IsEnabled = false;
+		try
+		{
+			await work();
+		}
+		catch (OperationCanceledException)
+		{
+		}
+		catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or IOException or UnauthorizedAccessException)
+		{
+			ShowUpdate();
+			UpdateProblem.Text = L.F($"Nepovedlo se to: {ex.Message}");
+			UpdateProblem.IsVisible = true;
+		}
+		finally
+		{
+			UpdateButton.IsEnabled = CheckButton.IsEnabled = true;
+		}
+	}
+
+	private async Task CheckAsync()
+	{
+		await _state.Updates.CheckAsync(_closed.Token);
+		ShowUpdate(isChecked: true);
+	}
+
+	private async Task UpdateAsync()
+	{
+		if (_state.Updates.Available is not { } update)
+		{
+			return;
+		}
+		if (!CanInstall)
+		{
+			await Launcher.LaunchUriAsync(new Uri(update.Page));
+			return;
+		}
+		Progress<double> progress = new Progress<double>((double part) => UpdateButton.Content = L.F($"Stahuji… {part:P0}"));
+		string setup = await _state.Updates.DownloadAsync(update, progress, _closed.Token);
+		Downloaded = (update, setup);
+		Close(false);
+	}
+
 	private void BuildNews()
 	{
 		IReadOnlyList<Release> releases = Changelog.Load();
@@ -514,6 +605,7 @@ public partial class SettingsWindow : Window
 		settings.Typing = (TypingMode)TypingBox.SelectedIndex;
 		settings.ShowHidden = HiddenBox.IsChecked == true;
 		settings.FolderSizes = FolderSizesBox.IsChecked == true;
+		settings.CheckUpdates = UpdatesBox.IsChecked == true;
 		settings.CommanderSidebar = CommanderSidebarBox.IsChecked == true;
 		settings.ExplorerSidebar = ExplorerSidebarBox.IsChecked == true;
 		settings.ShowQuickAccess = QuickBox.IsChecked == true;

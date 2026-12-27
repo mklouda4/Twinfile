@@ -61,6 +61,9 @@ public partial class MainWindow : Window
 
 	private readonly List<DriveHeader> _drives = new List<DriveHeader>();
 
+	/// <summary>Poprvé až chvíli po startu, ať ho nezdrží.</summary>
+	private readonly DispatcherTimer _updateTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(10.0) };
+
 	private readonly DispatcherTimer _driveTimer = new DispatcherTimer
 	{
 		Interval = TimeSpan.FromSeconds(30L)
@@ -258,8 +261,19 @@ public partial class MainWindow : Window
 		};
 		SettingsButton.Click += async (object? _, RoutedEventArgs _) =>
 		{
-			await GuardAsync(OpenSettingsAsync);
+			await GuardAsync(() => OpenSettingsAsync());
 		};
+		UpdateButton.Click += async (object? _, RoutedEventArgs _) =>
+		{
+			await GuardAsync(() => OpenSettingsAsync(news: true));
+		};
+		_updateTimer.Tick += async (object? _, EventArgs _) =>
+		{
+			_updateTimer.Interval = TimeSpan.FromHours(1.0);
+			await CheckUpdatesAsync();
+		};
+		_updateTimer.Start();
+		ShowUpdate();
 		FolderTree.Tapped += async (object? _, TappedEventArgs e) =>
 		{
 			Visual? visual = e.Source as Visual;
@@ -290,6 +304,7 @@ public partial class MainWindow : Window
 		Closed += (object? _, EventArgs _) =>
 		{
 			_driveTimer.Stop();
+			_updateTimer.Stop();
 			_editTimer.Stop();
 			L.Changed -= OnLanguageChanged;
 			Terminals.CloseAll();
@@ -314,24 +329,10 @@ public partial class MainWindow : Window
 		};
 		Closing += async (object? _, WindowClosingEventArgs e) =>
 		{
-			if ((_jobs.Running.Count > 0 || CommandBar.IsRunning) && !_closeAnyway)
+			if (!_closeAnyway && NeedsCloseQuestion)
 			{
 				e.Cancel = true;
-				if (await Dialogs.ConfirmAsync(this, L.T("Ještě se pracuje"), L.T("Zavřením se rozpracované úlohy přeruší."), L.T("Přesto zavřít")))
-				{
-					foreach (JobVm item in _jobs.Running.ToList())
-					{
-						item.CancelCommand.Execute(null);
-					}
-					CommandBar.Stop();
-					_closeAnyway = true;
-					Close();
-				}
-			}
-			else if (!_closeAnyway && _edits.Any((RemoteEdit edit) => edit.HasUnsaved))
-			{
-				e.Cancel = true;
-				if (await FinishEditsAsync())
+				if (await ConfirmCloseAsync())
 				{
 					_closeAnyway = true;
 					Close();
@@ -493,6 +494,7 @@ public partial class MainWindow : Window
 
 	private void OnLanguageChanged()
 	{
+		ShowUpdate();
 		BuildKeyBar();
 		BuildTree();
 		ApplyLayout();
@@ -503,10 +505,78 @@ public partial class MainWindow : Window
 		}
 	}
 
-	private async Task OpenSettingsAsync()
+	private bool NeedsCloseQuestion => _jobs.Running.Count > 0 || CommandBar.IsRunning || _edits.Any((RemoteEdit edit) => edit.HasUnsaved);
+
+	/// <summary>Zeptá se na rozdělanou práci. False znamená, že okno má zůstat.</summary>
+	private async Task<bool> ConfirmCloseAsync()
+	{
+		if (_jobs.Running.Count > 0 || CommandBar.IsRunning)
+		{
+			if (!await Dialogs.ConfirmAsync(this, L.T("Ještě se pracuje"), L.T("Zavřením se rozpracované úlohy přeruší."), L.T("Přesto zavřít")))
+			{
+				return false;
+			}
+			foreach (JobVm item in _jobs.Running.ToList())
+			{
+				item.CancelCommand.Execute(null);
+			}
+			CommandBar.Stop();
+		}
+		return !_edits.Any((RemoteEdit edit) => edit.HasUnsaved) || await FinishEditsAsync();
+	}
+
+	private async Task CheckUpdatesAsync()
+	{
+		if (!_state.Settings.CheckUpdates || !_state.Updates.IsDue(DateTime.UtcNow))
+		{
+			return;
+		}
+		try
+		{
+			await _state.Updates.CheckAsync();
+			ShowUpdate();
+		}
+		catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or IOException or UnauthorizedAccessException)
+		{
+			// Bez připojení se to za hodinu zkusí znovu, uživatele to nemá rušit.
+		}
+	}
+
+	private void ShowUpdate()
+	{
+		Update? update = _state.Settings.CheckUpdates ? _state.Updates.Available : null;
+		UpdateButton.IsVisible = update != null;
+		UpdateButton.Content = update == null ? null : L.F($"Nová verze {update.Version}");
+	}
+
+	private async Task InstallUpdateAsync(Update update, string setup)
+	{
+		if (NeedsCloseQuestion && !await ConfirmCloseAsync())
+		{
+			return;
+		}
+		// Nejdřív spustit: když to Windows zakáže, okno zůstane a chybu ukáže.
+		await Updates.InstallAsync(update, setup);
+		_closeAnyway = true;
+		Close();
+	}
+
+	private async Task OpenSettingsAsync(bool news = false)
 	{
 		RememberSidebarWidth();
-		if (await new SettingsWindow(_state).ShowDialog<bool>(this))
+		SettingsWindow window = new SettingsWindow(_state);
+		if (news)
+		{
+			window.SelectNews();
+		}
+		bool saved = await window.ShowDialog<bool>(this);
+		ShowUpdate();
+		if (window.Downloaded is { } downloaded)
+		{
+			await InstallUpdateAsync(downloaded.Update, downloaded.Setup);
+			return;
+		}
+		if (saved)
 		{
 			ApplyTheme();
 			ApplyLayout();
@@ -996,7 +1066,7 @@ public partial class MainWindow : Window
 		case "layout":
 			return Do(ToggleLayout);
 		case "settings":
-			return OpenSettingsAsync;
+			return () => OpenSettingsAsync();
 		case "terminal":
 			return ToggleTerminalAsync;
 		case "git":

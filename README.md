@@ -57,7 +57,7 @@ Správce souborů se dvěma panely po vzoru Total Commanderu a Průzkumníka, ja
 
 Ke stažení v [Releases](https://github.com/mklouda4/Twinfile/releases/latest), jen pro 64bitové Windows 10 a 11:
 
-- **`Twinfile-setup.exe`** nainstaluje Twinfile a volitelně i web. Práva správce nepotřebuje, instaluje jen pro přihlášeného uživatele. Novější verze se nainstaluje stejným způsobem přes starou, nastavení zůstane. Odinstaluje se v Nastavení Windows a vrátí přitom Průzkumníka, pokud ho Twinfile nahrazoval.
+- **`Twinfile-setup.exe`** nainstaluje Twinfile a volitelně i web. Práva správce nepotřebuje, instaluje jen pro přihlášeného uživatele. Na novou verzi upozorní sám a po kliknutí ji nainstaluje, nastavení zůstane. Kontrolu jde vypnout v Nastavení → Obecné. Odinstaluje se v Nastavení Windows a vrátí přitom Průzkumníka, pokud ho Twinfile nahrazoval.
 - **`Twinfile.exe`** je přenosná verze: jediný soubor, který stačí spustit.
 - **`Twinfile-web-….zip`** je samotný web.
 

@@ -9,6 +9,8 @@
     <!-- Vydání pro Windows je jeden exe a vedle něj wwwroot. -->
     <PublishSingleFile Condition="'$(RuntimeIdentifier)' != ''">true</PublishSingleFile>
     <PublishReadyToRun Condition="'$(RuntimeIdentifier)' != ''">true</PublishReadyToRun>
+    <!-- Bez překladu všeho do jednoho bloku: sestavení je několikanásobně rychlejší a exe menší. Desktop ho má kvůli rychlému startu. -->
+    <PublishReadyToRunComposite>false</PublishReadyToRunComposite>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
   </PropertyGroup>

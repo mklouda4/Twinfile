@@ -35,6 +35,16 @@ Assert (-not (Test-Path "$folder\web\wwwroot\stary-soubor.txt")) 'aktualizace uk
 Start-Setup $Setup "/DIR=`"$folder`"", '/TYPE=desktop'
 Assert ((Test-Path "$folder\Twinfile.exe") -and -not (Test-Path "$folder\web") -and -not (Test-Path "$menu\Twinfile Web.lnk")) 'web jde odebrat zvlášť'
 
+$env:TWINFILE_DATA = "$folder-data"
+Start-Setup $Setup '/UPDATE=1'
+$env:TWINFILE_DATA = $null
+$started = $null
+for ($i = 0; $i -lt 100 -and -not $started; $i++) { Start-Sleep -Milliseconds 200; $started = Get-Process Twinfile -ErrorAction SilentlyContinue | Where-Object Path -eq "$folder\Twinfile.exe" }
+Assert ([bool]$started) 'aktualizace z programu ho zase spustila'
+Assert (-not (Test-Path "$folder\web")) 'aktualizace nechala složku i výběr součástí'
+$started | Stop-Process -Force
+$started | Wait-Process -Timeout 20 -ErrorAction SilentlyContinue
+
 Set-Content "$folder\moje.txt" 'soubor uživatele'
 Start-Setup "$folder\unins000.exe"
 # Odinstalátor se dokončuje z dočasné kopie.
@@ -43,3 +53,4 @@ Assert (-not (Test-Path $entry)) 've Windows po odinstalaci nezůstal'
 Assert (-not (Test-Path "$menu\Twinfile.lnk")) 'zástupce je pryč'
 Assert (((Get-ChildItem $folder -Recurse -File).Name -join ',') -eq 'moje.txt') 'zůstal jen soubor uživatele'
 [IO.Directory]::Delete($folder, $true)
+if (Test-Path "$folder-data") { [IO.Directory]::Delete("$folder-data", $true) }

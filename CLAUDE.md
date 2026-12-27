@@ -46,7 +46,8 @@ Texty v UI jsou česky přímo v kódu (`L.T("…")`, v XAML `{s:T '…'}`), ang
 - Číslo počítá `version.ps1` stejně jako ParcelTracker a VERA: `VERSION` (major.minor, zvyšuje se ručně při větší změně) + počet commitů, třetí číslo 0–19, druhé 0–9. V `.csproj` se nemění.
 - Předmět a odrážky commitu čte uživatel v Nastavení → Co je nového, piš je pro něj. Vnitřní změna začíná „Úklid…“, „Testy…“, „docs“ nebo „CI“ a v novinkách není.
 - Instalátor je `installer/Twinfile.iss` (Inno Setup, bez práv správce). `AppId` se nesmí změnit. Odinstalace volá `Twinfile.exe --uninstall` a na web po přihlášení i náhradu Průzkumníka sáhne, jen když vedou na její složku; vedle může být přenosná verze. Action ho před vydáním zkouší přes `installer/test.ps1`.
-- Nainstalovaná verze je v `C:\PROGRAMY\Twinfile`, předchozí se nechává vedle jako záloha.
+- Aktualizace (`Services/Updates.cs`) se nejvýš jednou denně ptá GitHubu na poslední vydání. Stahuje jen z vydání tohohle repozitáře a spustí jen soubor se stejným SHA-256. Instalátor dostane `/SILENT /UPDATE=1`, počká na zavření Twinfile a zase ho otevře. Přenosná verze a Linux jen otevřou stránku vydání.
+- Nainstalovaná verze je v `C:\PROGRAMY\Twinfile`, od 1.0.6 z instalátoru. Aktualizuje se spuštěním nového `Twinfile-setup.exe`, soubory v ní ručně neměň.
 
 ## Požadavky uživatele
 - **Jednoduchost má přednost.** Nepřidávej funkce, které většina lidí nepoužije (hromadné přejmenování zatím ne), ani nastavení, když stačí rozumné výchozí chování. Nový nápad nejdřív navrhni.

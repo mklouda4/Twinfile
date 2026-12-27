@@ -28,6 +28,9 @@ public sealed class Settings
 	/// <summary>Počítat velikosti složek samo. Řídí se tím i web.</summary>
 	public bool FolderSizes { get; set; } = true;
 
+	/// <summary>Jednou denně se zeptat GitHubu na novou verzi.</summary>
+	public bool CheckUpdates { get; set; } = true;
+
 	public List<string> LeftTabs { get; set; } = new List<string>();
 
 	public List<string> RightTabs { get; set; } = new List<string>();

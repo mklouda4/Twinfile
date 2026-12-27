@@ -46,6 +46,7 @@
             <CheckBox x:Name="FolderSizesBox" Content="{s:T 'Počítat velikosti složek automaticky'}" />
             <CheckBox x:Name="ConfirmCopyBox" Content="{s:T 'Ptát se před kopírováním a přesunem'}" />
             <CheckBox x:Name="ConfirmRecycleBox" Content="{s:T 'Ptát se před smazáním do koše'}" />
+            <CheckBox x:Name="UpdatesBox" Content="{s:T 'Kontrolovat aktualizace'}" />
             <TextBlock Classes="muted" Text="{s:T 'Trvalé smazání a přepsání souboru se potvrzuje vždycky.'}" TextWrapping="Wrap" />
             <StackPanel x:Name="ExplorerPart" Spacing="7" Margin="0,14,0,0">
               <CheckBox x:Name="ExplorerBox" Content="{s:T 'Používat Twinfile místo Průzkumníka'}" />
@@ -137,7 +138,18 @@
       </TabItem>
       <TabItem x:Name="NewsPage" Header="{s:T 'Co je nového'}">
         <ScrollViewer>
-          <StackPanel x:Name="News" Classes="page" />
+          <StackPanel>
+            <StackPanel Classes="page" Spacing="8">
+              <TextBlock x:Name="UpdateTitle" FontSize="16" FontWeight="DemiBold" TextWrapping="Wrap" />
+              <StackPanel x:Name="UpdateNotes" Spacing="4" />
+              <TextBlock x:Name="UpdateProblem" Foreground="IndianRed" TextWrapping="Wrap" IsVisible="False" />
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button x:Name="UpdateButton" Classes="accent" />
+                <Button x:Name="CheckButton" Content="{s:T 'Zkontrolovat teď'}" />
+              </StackPanel>
+            </StackPanel>
+            <StackPanel x:Name="News" Classes="page" />
+          </StackPanel>
         </ScrollViewer>
       </TabItem>
     </TabControl>
