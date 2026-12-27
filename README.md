@@ -128,4 +128,8 @@ Nastavení a štítky se ukládají do `%APPDATA%\Twinfile`, nebo do složky z p
 
 ## Stav
 
-Verze 0.13.0. Zdrojový kód verze 0.7.0 byl 26. 12. 2026 obnoven dekompilací z publishe, protože původní repozitář se ztratil. Proto v něm chybí komentáře a větší část testů, některé lokální proměnné mají generické názvy a build hlásí varování na nullable typy.
+Vydané verze jsou v [Releases](https://github.com/mklouda4/Twinfile/releases), co je v nich nového ukazuje Nastavení → Co je nového. Zdrojový kód verze 0.7.0 byl 26. 12. 2026 obnoven dekompilací z publishe, protože původní repozitář se ztratil. Proto v něm chybí původní komentáře a historie Gitu.
+
+## Licence
+
+[MIT](LICENSE)

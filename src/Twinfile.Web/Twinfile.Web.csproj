@@ -4,7 +4,8 @@
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <Version>0.13.0</Version>
+    <!-- Skutečné číslo doplní publish.ps1 z historie Gitu. -->
+    <Version>0.0.0-dev</Version>
     <!-- Vydání pro Windows je jeden exe a vedle něj wwwroot. -->
     <PublishSingleFile Condition="'$(RuntimeIdentifier)' != ''">true</PublishSingleFile>
     <PublishReadyToRun Condition="'$(RuntimeIdentifier)' != ''">true</PublishReadyToRun>

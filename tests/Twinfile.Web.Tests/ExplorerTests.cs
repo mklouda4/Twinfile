@@ -402,7 +402,7 @@ public sealed class ExplorerTests : IDisposable
             string page = await client.GetStringAsync("/explorer");
             Assert.Contains("lang=\"en\"", page);
             Assert.Contains("Folder tree", page);
-            Assert.Matches(@"<small>\d+\.\d+\.\d+</small>", page);
+            Assert.Matches(@"<small>\d+\.\d+\.\d+(-dev)?</small>", page);
             Assert.Equal("item", (await client.GetFromJsonAsync<JsonElement>("/api/texts")).GetProperty("texts").GetProperty("položka").GetString());
         }
         finally

@@ -480,3 +480,6 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+
+# Novinky z commitů, píše je version.ps1
+/src/Twinfile.Core/changelog.json

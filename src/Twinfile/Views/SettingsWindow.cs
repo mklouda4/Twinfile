@@ -23,6 +23,7 @@ using Avalonia.Platform.Storage;
 using Avalonia.Styling;
 using Twinfile.App.Controls;
 using Twinfile.App.Services;
+using Twinfile.Core;
 using Twinfile.Core.Localization;
 using Twinfile.Core.Operations;
 
@@ -57,6 +58,7 @@ public partial class SettingsWindow : Window
 		LanguageBox.SelectedIndex = L.Available.ToList().FindIndex(((string Code, string Name) a) => a.Code == s.Language) + 1;
 		_theme = (ColorTheme.All.Any((ColorTheme t) => t.Id == s.Theme) ? s.Theme : "Default");
 		BuildThemes();
+		BuildNews();
 		FontBox.Value = (decimal)s.FontSize;
 		FontBox.ValueChanged += (object? _, NumericUpDownValueChangedEventArgs _) =>
 		{
@@ -430,6 +432,48 @@ public partial class SettingsWindow : Window
 			return box.Text.Trim().Trim('"');
 		}
 		return null;
+	}
+
+	private void BuildNews()
+	{
+		IReadOnlyList<Release> releases = Changelog.Load();
+		if (releases.Count == 0)
+		{
+			News.Children.Add(Line(L.T("Seznam novinek má jen vydaná verze.")));
+			return;
+		}
+		foreach (Release release in releases)
+		{
+			News.Children.Add(new TextBlock
+			{
+				Text = release.Version + " · " + release.Date.ToString("d", Format.Culture),
+				FontSize = 16.0,
+				FontWeight = FontWeight.DemiBold,
+				Margin = new Thickness(0.0, News.Children.Count == 0 ? 0.0 : 16.0, 0.0, 0.0)
+			});
+			if (release.Changes.Count == 0)
+			{
+				News.Children.Add(Line(L.T("Vnitřní úpravy bez viditelných změn.")));
+			}
+			foreach (Change change in release.Changes)
+			{
+				News.Children.Add(new TextBlock { Text = change.Title, FontWeight = FontWeight.DemiBold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0.0, 4.0, 0.0, 0.0) });
+				foreach (string detail in change.Details)
+				{
+					// Mřížka, aby druhý řádek textu nezačínal pod odrážkou.
+					Grid row = new Grid { ColumnDefinitions = new ColumnDefinitions("16,*") };
+					TextBlock text = Line(detail);
+					Grid.SetColumn(text, 1);
+					row.Children.Add(Line("•"));
+					row.Children.Add(text);
+					News.Children.Add(row);
+				}
+			}
+		}
+		static TextBlock Line(string text)
+		{
+			return new TextBlock { Text = text, Classes = { "muted" }, TextWrapping = TextWrapping.Wrap };
+		}
 	}
 
 	private void Save()

@@ -134,6 +134,11 @@
           </ScrollViewer>
         </DockPanel>
       </TabItem>
+      <TabItem x:Name="NewsPage" Header="{s:T 'Co je nového'}">
+        <ScrollViewer>
+          <StackPanel x:Name="News" Classes="page" />
+        </ScrollViewer>
+      </TabItem>
     </TabControl>
   </DockPanel>
 </Window>

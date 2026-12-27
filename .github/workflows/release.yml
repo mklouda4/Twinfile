@@ -1,0 +1,51 @@
+name: Vydání
+
+# Každý push do main otestuje, dostane další číslo verze a vydá se. Číslo a novinky určuje version.ps1 ze souboru VERSION a commitů.
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', 'docs/**']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# Dvě vydání najednou by dostala stejné číslo.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Testy
+        run: dotnet test Twinfile.slnx
+
+      - name: Číslo verze a sestavení
+        shell: pwsh
+        run: ./publish.ps1 -Notes notes.md
+
+      - name: Vydání
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = (Get-Item publish/Twinfile.exe).VersionInfo.ProductVersion -replace '\+.*'
+          gh release view "v$version" *> $null
+          if ($LASTEXITCODE -eq 0) { "Verze $version už je vydaná."; exit 0 }
+          New-Item -ItemType Directory balik/web | Out-Null
+          Copy-Item publish/web/* balik/web -Recurse
+          Copy-Item publish/web.ps1, 'publish/Twinfile Web.cmd' balik
+          Compress-Archive balik/* "Twinfile-web-$version.zip"
+          gh release create "v$version" publish/Twinfile.exe "Twinfile-web-$version.zip" --target $env:GITHUB_SHA --title "Twinfile $version" --notes-file notes.md
+          if ($LASTEXITCODE -ne 0) { throw 'Vydání se nepovedlo.' }

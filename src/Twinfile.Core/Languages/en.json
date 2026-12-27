@@ -631,5 +631,9 @@
   "Tahle položka je z desktopu, uprav ji tam.": "This item comes from the desktop app, edit it there.",
   "Vyplň adresu serveru.": "Enter the server address.",
   "Vyplň název sekce.": "Enter a section name.",
-  "z desktopu": "from desktop"
+  "z desktopu": "from desktop",
+  "Co je nového": "What's new",
+  "Seznam novinek má jen vydaná verze.": "Only released versions have a list of changes.",
+  "Vnitřní úpravy bez viditelných změn.": "Internal changes only.",
+  "S3 nevrátilo celý výpis složky.": "S3 did not return the complete folder listing."
 }

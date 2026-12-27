@@ -4,7 +4,8 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
     <RootNamespace>Twinfile.App</RootNamespace>
-    <Version>0.13.0</Version>
+    <!-- Skutečné číslo doplní publish.ps1 z historie Gitu. -->
+    <Version>0.0.0-dev</Version>
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <!-- Předkompilace zrychluje start; uplatní se jen při publish s -r. -->

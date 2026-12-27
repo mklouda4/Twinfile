@@ -6,9 +6,8 @@ S uživatelem komunikuj česky.
 ## Původ kódu
 Zdrojáky byly 26. 12. 2026 obnoveny dekompilací z publishe `Twinfile-win-x64.zip` (verze 0.7.0), protože původní repozitář se ztratil.
 - Chybí původní komentáře, historie Gitu a původní testy (vše v `tests/` je nové).
-- Lokální proměnné mají místy generické názvy (`text2`, `num3`) a kód místy obsahuje `goto`. Při úpravách je postupně přejmenovávej a zjednodušuj.
+- Názvy, `goto` a varování z dekompilace už jsou uklizené, build má být bez varování. Kde ještě narazíš na generický název, přejmenuj ho.
 - `.axaml` soubory jsou zrekonstruované ze zkompilovaného XAML.
-- Build hlásí hodně varování na nullable typy; pocházejí z dekompilace.
 - Pozor na pořadí statických inicializátorů (viz `ColorTheme.Current`).
 
 ## Struktura
@@ -42,7 +41,9 @@ Texty v UI jsou česky přímo v kódu (`L.T("…")`, v XAML `{s:T '…'}`), ang
     ./publish.ps1 [-Only Desktop|Web] [-Thumbprint <otisk>]   # Twinfile.exe a web do publish/, volitelně podepsané
 
 ## Nasazení
-- Každé nasazení zvedne verzi: `<Version>` v obou `.csproj` a v `README.md`. Nová funkce zvedá prostřední číslo, samotné opravy poslední.
+- Push do `main` spustí `.github/workflows/release.yml`: testy, další číslo verze, sestavení a vydání na GitHubu. Samotné `.md` a `docs/` nic nevydají.
+- Číslo počítá `version.ps1` stejně jako ParcelTracker a VERA: `VERSION` (major.minor, zvyšuje se ručně při větší změně) + počet commitů, třetí číslo 0–19, druhé 0–9. V `.csproj` se nemění.
+- Předmět a odrážky commitu čte uživatel v Nastavení → Co je nového, piš je pro něj. Vnitřní změna začíná „Úklid…“, „Testy…“, „docs“ nebo „CI“ a v novinkách není.
 - Nainstalovaná verze je v `C:\PROGRAMY\Twinfile`, předchozí se nechává vedle jako záloha.
 
 ## Požadavky uživatele

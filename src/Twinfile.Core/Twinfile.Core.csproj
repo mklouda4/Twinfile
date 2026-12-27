@@ -8,6 +8,8 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Languages/en.json" LogicalName="Twinfile.Languages.en.json" />
+    <!-- Vzniká až při vydání, viz version.ps1. -->
+    <EmbeddedResource Include="changelog.json" LogicalName="Twinfile.changelog.json" Condition="Exists('changelog.json')" />
   </ItemGroup>
 
   <ItemGroup>
