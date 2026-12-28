@@ -663,6 +663,7 @@ public partial class SettingsWindow : Window
 				_explorer.Disable();
 			}
 			ExplorerReplacement.NotifyShell();
+			(Application.Current as App)?.UpdateWinE();
 			return true;
 		}
 		catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException)

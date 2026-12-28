@@ -33,7 +33,7 @@ Texty v UI jsou česky přímo v kódu (`L.T("…")`, v XAML `{s:T '…'}`), ang
 - Git na webu (`Explorer/GitApi.cs`, `js/git.js`): prohlížeč posílá jen jména, větve a změny se vždy dohledají v repozitáři. `ContinueRebaseAsync` přidá všechny sledované změny, ale odmítne soubor se značkami konfliktu.
 - Příkazová řádka na webu (`Explorer/ShellApi.cs`, `js/shell.js`) posílá výstup v odpovědi, přerušení odpovědi příkaz ukončí. Klíč a adresu webu z prostředí maže `ForgetOwnEnvironment`, aby je spuštěné programy nezdědily.
 - PWA: `wwwroot/sw.js` ukládá jen náhradní stránku a její styly, nikdy obsah z disku. Při změně `FILES` zvyš číslo v `CACHE`.
-- `ExplorerReplacement` zapisuje do registru jen přes `IRegistryValues`, ať jde testovat bez Windows. Na Windows zatím neověřeno.
+- `ExplorerReplacement` zapisuje do registru jen přes `IRegistryValues`, ať jde testovat bez Windows. Windows 11 26H2 příkaz pro Win+E v registru nečtou, proto ho běžící Twinfile zachytává i sám (`WinEHotkey`, rozhodování ve `WinEKeys`); se zavřeným Twinfile tam Win+E otevře Průzkumníka.
 
 ## Příkazy
     dotnet build

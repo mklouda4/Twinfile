@@ -64,7 +64,7 @@
             <StackPanel x:Name="ExplorerPart" Spacing="7" Margin="0,14,0,0">
               <CheckBox x:Name="ExplorerBox" Content="{s:T 'Používat Twinfile místo Průzkumníka'}" />
               <TextBlock Classes="muted"
-                         Text="{s:T 'Složky, disky a Win+E se otevřou v Twinfile. Plocha, hlavní panel a okna pro výběr souborů zůstanou beze změny. Platí jen pro tvůj účet a vypnutím se vrátí původní nastavení.'}"
+                         Text="{s:T 'Složky, disky a Win+E se otevřou v Twinfile. V nejnovějších Windows funguje Win+E, jen když Twinfile běží. Plocha, hlavní panel a okna pro výběr souborů zůstanou beze změny. Platí jen pro tvůj účet a vypnutím se vrátí původní nastavení.'}"
                          TextWrapping="Wrap" />
             </StackPanel>
           </StackPanel>

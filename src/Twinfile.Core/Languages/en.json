@@ -410,7 +410,7 @@
   "Pozadí": "Background",
   "Písmo": "Text",
   "Používat Twinfile místo Průzkumníka": "Use Twinfile instead of File Explorer",
-  "Složky, disky a Win+E se otevřou v Twinfile. Plocha, hlavní panel a okna pro výběr souborů zůstanou beze změny. Platí jen pro tvůj účet a vypnutím se vrátí původní nastavení.": "Folders, drives and Win+E open in Twinfile. The desktop, taskbar and file pickers stay the same. This applies only to your account, and turning it off restores the original setting.",
+  "Složky, disky a Win+E se otevřou v Twinfile. V nejnovějších Windows funguje Win+E, jen když Twinfile běží. Plocha, hlavní panel a okna pro výběr souborů zůstanou beze změny. Platí jen pro tvůj účet a vypnutím se vrátí původní nastavení.": "Folders, drives and Win+E open in Twinfile. In the latest Windows, Win+E works only while Twinfile is running. The desktop, taskbar and file pickers stay the same. This applies only to your account, and turning it off restores the original setting.",
   "Výchozí správce souborů se nepovedlo změnit: {0}": "Could not change the default file manager: {0}",
   "Git: větve, commit, odeslání": "Git: branches, commit, push",
   "Git": "Git",

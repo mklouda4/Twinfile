@@ -28,6 +28,10 @@ namespace Twinfile.App;
 
 public partial class App : Application
 {
+	private WinEHotkey? _winE;
+
+	private Action? _showFromHotkey;
+
 	public override void Initialize()
 	{
 		AvaloniaXamlLoader.Load(this);
@@ -48,13 +52,39 @@ public partial class App : Application
 			if (JsonStore.CustomDirectory == null)
 			{
 				RepairExplorerReplacement();
+				_showFromHotkey = () => Dispatcher.UIThread.Post(() => window.OpenFromOutside(null));
+				UpdateWinE();
 			}
 			classicDesktopStyleApplicationLifetime.Exit += (object? _, ControlledApplicationLifetimeExitEventArgs _) =>
 			{
+				_winE?.Dispose();
 				state.CleanTemp();
 			};
 		}
 		base.OnFrameworkInitializationCompleted();
+	}
+
+	/// <summary>Zapne nebo vypne zachytávání Win+E podle toho, jestli Twinfile nahrazuje Průzkumníka.</summary>
+	public void UpdateWinE()
+	{
+		bool wanted = false;
+		try
+		{
+			wanted = _showFromHotkey != null && ExplorerReplacement.ForCurrentApp() is { IsEnabled: true, PointsHere: true };
+		}
+		catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or System.IO.IOException)
+		{
+			// Bez přístupu k registru zůstane Win+E Průzkumníkovi.
+		}
+		if (!wanted)
+		{
+			_winE?.Dispose();
+			_winE = null;
+		}
+		else
+		{
+			_winE ??= WinEHotkey.Start(_showFromHotkey!);
+		}
 	}
 
 	private static void RepairExplorerReplacement()
