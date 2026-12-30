@@ -45,6 +45,24 @@ public sealed class ScriptTests
 		Assert.Equal(("0", 0), await RunAsync(library, ShellKind.PowerShell, "$args.Count", directory));
 	}
 
+	[Theory]
+	[InlineData(ShellKind.Cmd, "@echo %~nx1", 75, 82)]
+	[InlineData(ShellKind.PowerShell, "Split-Path $args[0] -Leaf", 300, 330)]
+	public async Task Script_never_runs_without_the_selected_files(ShellKind kind, string text, int fits, int tooMany)
+	{
+		if (!OperatingSystem.IsWindows())
+		{
+			return;
+		}
+		using TestFolder t = new();
+		ScriptLibrary library = new(t["skripty"]);
+		// Soubory být nemusí, jde jen o délku cest. Každá má i s uvozovkami a mezerou 102 znaků.
+		string[] files = Enumerable.Range(0, tooMany).Select(i => $@"C:\{i:000}".PadRight(99, 'x')).ToArray();
+		Assert.Equal((Path.GetFileName(files[0]), 0), await RunAsync(library, kind, text, t.Root, files[..fits]));
+		// Z delšího příkazu by cmd soubory mlčky vynechal a skript by běžel bez nich.
+		await Assert.ThrowsAsync<IOException>(() => RunAsync(library, kind, text, t.Root, files));
+	}
+
 	[Fact]
 	public async Task Bash_script_gets_names_unchanged()
 	{

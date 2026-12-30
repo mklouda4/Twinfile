@@ -331,6 +331,8 @@
   "Výstup příkazů": "Command output",
   "Příkazová řádka (Ctrl+G). Shift+Enter spustí příkaz v samostatném okně.": "Command line (Ctrl+G). Shift+Enter runs the command in a separate window.",
   "Program pro příkazy": "Shell for commands",
+  "Tolik souborů nejde skriptu předat najednou. Označ jich méně.": "That many files can't be passed to a script at once. Select fewer.",
+  "Tolik souborů nejde skriptu v cmd předat najednou. Označ jich méně, nebo použij skript v PowerShellu.": "That many files can't be passed to a cmd script at once. Select fewer, or use a PowerShell script.",
   "Síťovou složku s procentem v názvu nejde v cmd otevřít. Zkus PowerShell.": "A network folder with a percent sign in its name can't be opened in cmd. Try PowerShell.",
   "Program {0} na tomhle počítači není.": "{0} is not installed on this computer.",
   "Spustit": "Run",

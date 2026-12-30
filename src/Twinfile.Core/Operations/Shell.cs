@@ -23,6 +23,12 @@ public static partial class Shell
 
 	private const string FilesVariable = "TWINFILE_FILES";
 
+	/// <summary>Cmd zvládne řádek do 8191 znaků. Delší proměnnou mlčky vynechá, takže by skript běžel bez souborů.</summary>
+	private const int MaxCmdScript = 8000;
+
+	/// <summary>Windows spustí program s nejvýš 32767 znaky i s cestou k němu a přepínači.</summary>
+	private const int MaxPowerShellScript = 32000;
+
 	public static IReadOnlyList<ShellKind> Available
 	{
 		get
@@ -155,7 +161,12 @@ public static partial class Shell
 			ProcessStartInfo program = Build(kind, "%" + ScriptVariable + "% %" + FilesVariable + "%", directory);
 			program.Environment[ScriptVariable] = "\"" + script + "\"";
 			// Prázdnou proměnnou by cmd nechal i s procenty.
-			program.Environment[FilesVariable] = files.Count == 0 ? " " : string.Join(' ', files.Select((string file) => "\"" + file + "\""));
+			string names = files.Count == 0 ? " " : string.Join(' ', files.Select((string file) => "\"" + file + "\""));
+			if (script.Length + names.Length > MaxCmdScript)
+			{
+				throw new IOException(L.T("Tolik souborů nejde skriptu v cmd předat najednou. Označ jich méně, nebo použij skript v PowerShellu."));
+			}
+			program.Environment[FilesVariable] = names;
 			return program;
 		}
 		case ShellKind.Bash:
@@ -171,6 +182,10 @@ public static partial class Shell
 		default:
 		{
 			string command = string.Join(' ', files.Prepend(script).Select(QuotePowerShell));
+			if (OperatingSystem.IsWindows() && command.Length > MaxPowerShellScript)
+			{
+				throw new IOException(L.T("Tolik souborů nejde skriptu předat najednou. Označ jich méně."));
+			}
 			ProcessStartInfo program = Build(kind, "& " + command + "; exit $LASTEXITCODE", directory);
 			// Windows skripty ze souboru ve výchozím stavu nepustí. Tyhle si uživatel napsal sám.
 			program.ArgumentList.Insert(0, "-ExecutionPolicy");

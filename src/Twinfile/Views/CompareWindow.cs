@@ -47,6 +47,11 @@ public partial class CompareWindow : Window, IServerWindow
 
 	private CancellationTokenSource? _comparing;
 
+	/// <summary>Seznam odpovídá poslednímu porovnání. Dokud se porovnává, plán v něm je starý a nesmí jít provést.</summary>
+	private bool _isCurrent;
+
+	private bool _isSyncing;
+
 	public CompareList List { get; } = new CompareList();
 
 	public event Action? Changed;
@@ -193,11 +198,12 @@ public partial class CompareWindow : Window, IServerWindow
 		settings.CompareRecursive = recursive;
 		settings2.CompareByContent = byContent;
 		settings3.CompareIgnoreTime = ignoreTime;
+		_isCurrent = false;
 		RunButton.IsEnabled = false;
 		Summary.Text = L.T("Porovnávám…");
 		Progress<string> progress = new Progress<string>((string p) =>
 		{
-			if (comparing == _comparing && !RunButton.IsEnabled)
+			if (comparing == _comparing && !_isCurrent)
 			{
 				Summary.Text = L.T("Porovnávám… ") + p;
 			}
@@ -208,7 +214,7 @@ public partial class CompareWindow : Window, IServerWindow
 			if (comparing == _comparing)
 			{
 				_all = source.Select((CompareItem i) => new CompareRow(i)).ToList();
-				RunButton.IsEnabled = true;
+				_isCurrent = true;
 				ApplyFilter();
 			}
 		}
@@ -318,12 +324,12 @@ public partial class CompareWindow : Window, IServerWindow
 	private void UpdateSummary()
 	{
 		List<(CompareItem Item, SyncAction Action)> plan = Plan();
-		if (RunButton.IsEnabled || _all.Count != 0)
+		if (_isCurrent)
 		{
 			int deleted = N(SyncAction.DeleteLeft) + N(SyncAction.DeleteRight);
 			int same = _all.Count((CompareRow r) => r.Item.State == CompareState.Same);
 			Summary.Text = L.F($"Doprava {N(SyncAction.CopyToRight)} · doleva {N(SyncAction.CopyToLeft)}") + (deleted > 0 ? L.F($" · smazat {deleted}") : "") + L.F($" · stejných {same}");
-			RunButton.IsEnabled = plan.Count > 0;
+			RunButton.IsEnabled = !_isSyncing && plan.Count > 0;
 			RunButton.Content = ((plan.Count == 0) ? L.T("Není co provést") : L.F($"Provést ({plan.Count:#,0})"));
 		}
 		int N(SyncAction a)
@@ -386,6 +392,7 @@ public partial class CompareWindow : Window, IServerWindow
 		{
 			return;
 		}
+		_isSyncing = true;
 		RunButton.IsEnabled = false;
 		try
 		{
@@ -404,6 +411,7 @@ public partial class CompareWindow : Window, IServerWindow
 		{
 			await Dialogs.MessageAsync(this, L.T("Nepovedlo se"), ex.Message);
 		}
+		_isSyncing = false;
 		Changed?.Invoke();
 		await CompareAsync();
 	}
