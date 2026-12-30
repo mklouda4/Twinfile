@@ -391,6 +391,8 @@ public static partial class Shell
 			while (!readers.IsCompleted && last.ElapsedMilliseconds < 1000)
 			{
 				await Task.WhenAny(readers, Task.Delay(50, ct));
+				// WhenAny zrušení neohlásí. Program na pozadí může psát pořád, takže by zastavit nešlo.
+				ct.ThrowIfCancellationRequested();
 			}
 			_ = readers.ContinueWith((Task t) => t.Exception, TaskScheduler.Default);
 			return process.ExitCode;

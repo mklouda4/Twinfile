@@ -99,6 +99,20 @@ public sealed class ManyFilesTests : IDisposable
 	}
 
 	[Fact]
+	public async Task Move_from_archive_leaves_nothing_behind()
+	{
+		WriteMany("a/d");
+		ZipFile.CreateFromDirectory(_t["a/d"], _t["a.zip"]);
+		ZipFileSystem zip = new(_t["a.zip"]);
+		OperationResult result = await Copying.Run(CopyEngine.Items(new Location(zip, "/"), await zip.ListAsync("/"), _t.At("b")), move: true);
+		Assert.Empty(result.Errors);
+		Assert.Equal(Count, result.FilesDone);
+		AssertMany("b");
+		using ZipArchive left = ZipFile.OpenRead(_t["a.zip"]);
+		Assert.Empty(left.Entries);
+	}
+
+	[Fact]
 	public async Task Names_differing_only_in_case_are_not_lost_silently()
 	{
 		_t.MakeDirectory("b");

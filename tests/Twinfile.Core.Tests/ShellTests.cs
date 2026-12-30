@@ -133,6 +133,29 @@ public sealed class ShellTests
 	}
 
 	[Fact]
+	public async Task Stop_works_while_a_background_program_keeps_writing()
+	{
+		if (!OperatingSystem.IsWindows())
+		{
+			return;
+		}
+		using CancellationTokenSource stop = new();
+		int count = 0;
+		// Příkaz skončí hned, výstup dál plní program na pozadí. Zdržené čtení ho brzdí, takže do zastavení nestihne doběhnout.
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Shell.RunAsync(Shell.Build(ShellKind.Cmd, "start /b cmd /d /c \"for /l %i in (1,1,2000) do @echo %i\"", Path.GetTempPath()), (_, _) =>
+		{
+			if (Interlocked.Increment(ref count) == 50)
+			{
+				stop.Cancel();
+			}
+			if (!stop.IsCancellationRequested)
+			{
+				Thread.Sleep(5);
+			}
+		}, stop.Token));
+	}
+
+	[Fact]
 	public void Quotes_and_substitutions_stay_literal()
 	{
 		Assert.Equal("cd -- '/tmp/a'\\''; $(x) `y`'", Shell.ChangeDirectoryCommand(ShellKind.Bash, "/tmp/a'; $(x) `y`"));

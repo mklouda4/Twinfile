@@ -441,13 +441,11 @@ public sealed class CopyEngine(Func<FileEntry, FileEntry, CancellationToken, Tas
 			}
 		}
 		return new OperationResult(filesDone, skipped, errors);
+		// Zdroj se smaže až po zápisu cílového archivu. Ze zdrojového archivu se maže až po kopírování, protože to běží
+		// souběžně a otevřený ZIP snese jen jednu změnu naráz.
 		bool MustWait(Step step)
 		{
-			if (!(batches[step.To] is NoBatch))
-			{
-				return step.From != step.To;
-			}
-			return false;
+			return step.From != step.To && (batches[step.To] is not NoBatch || batches[step.From] is not NoBatch);
 		}
 	}
 
