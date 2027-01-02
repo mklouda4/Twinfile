@@ -7,12 +7,11 @@ services:
     ports:
       - "8080:8080"
     volumes:
-      # Složka na hostiteli, každá její podsložka bude na webu. Jen pro čtení.
-      - ${FOLDERS_PATH:?chybí}:/data:ro
+      # Servery se přidávají přímo ve webu. Ztráta klíčů znamená zadat jejich hesla znovu.
       - keys:/keys
+      - settings:/settings
     environment:
       TZ: Europe/Prague
-      FoldersRoot: /data
       # Adresa Authly včetně koncového lomítka.
       Authly__Authority: ${AUTHLY_AUTHORITY:?chybí}
       Authly__ClientId: ${AUTHLY_CLIENT_ID:?chybí}
@@ -30,3 +29,4 @@ services:
 
 volumes:
   keys:
+  settings:

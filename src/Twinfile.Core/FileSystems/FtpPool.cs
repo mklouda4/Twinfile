@@ -123,6 +123,8 @@ internal sealed class FtpPool(FtpOptions options) : IAsyncDisposable
 		client.Config.DataConnectionType = FtpDataConnectionType.AutoPassive;
 		client.Config.SelfConnectMode = FtpSelfConnectMode.Never;
 		client.Config.TimeConversion = FtpDate.UTC;
+		// Odmítala by i obyčejná jména jako „a%20b.txt“. Konec řádku, kterým jde podstrčit příkaz, hlídá FtpFileSystem.
+		client.Config.SanitizeUrlEncoding = false;
 		client.Config.ConnectTimeout = client.Config.DataConnectionConnectTimeout = 15000;
 		client.Config.ReadTimeout = client.Config.DataConnectionReadTimeout = (int)options.ReadTimeout.TotalMilliseconds;
 		// Volá se i pro datová spojení, když předloží jiný certifikát, než jaký prošel při přihlášení.

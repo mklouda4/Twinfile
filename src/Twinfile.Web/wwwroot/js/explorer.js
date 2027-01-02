@@ -1,5 +1,5 @@
 // Správce souborů se dvěma panely.
-import { VirtualList, api, ask, askConflict, collator, count, dialogOpen, el, guard, icon, jobRow, number, size, t, time, toast, what, items as itemCount } from "./ui.js";
+import { VirtualList, api, ask, askConflict, collator, count, dialogOpen, el, guard, icon, jobRow, number, shared, size, t, time, toast, what, items as itemCount } from "./ui.js";
 import { Tree } from "./tree.js";
 import { Sidebar } from "./sidebar.js";
 import { attachMenu, openMenu } from "./menu.js";
@@ -20,7 +20,7 @@ let saved = {};
 try { saved = JSON.parse(localStorage.getItem(storageKey)) ?? {}; } catch { /* zakázané nebo poškozené úložiště */ }
 const save = () => {
   try {
-    localStorage.setItem(storageKey, JSON.stringify({ single: root.classList.contains("single"), tree: root.classList.contains("with-tree"), hidden: showHidden, compare: comparing, shell: shell.kind.value, panels: panels.map(p => ({ path: p.path, sort: p.sort })) }));
+    localStorage.setItem(storageKey, JSON.stringify({ single: root.classList.contains("single"), tree: root.classList.contains("with-tree"), hidden: showHidden, compare: comparing, shell: shell?.kind.value, panels: panels.map(p => ({ path: p.path, sort: p.sort })) }));
   } catch { /* příště se začne odznovu */ }
 };
 
@@ -64,6 +64,9 @@ class Panel extends VirtualList {
     node.querySelector("[data-refresh]").addEventListener("click", () => this.reload());
     this.gitButton = node.querySelector(".ex-git");
     this.gitButton.addEventListener("click", () => this.openGit());
+    this.pinButton = node.querySelector("[data-pin]");
+    this.empty = node.querySelector(".ex-empty");
+    this.empty?.querySelector("button").addEventListener("click", () => sidebar?.addServer().run());
     this.leaveButton = node.querySelector("[data-disconnect]");
     this.leaveButton.addEventListener("click", () => {
       const name = sidebar?.serverOf(this.path);
@@ -166,6 +169,24 @@ class Panel extends VirtualList {
     this.crumbs.scrollLeft = this.crumbs.scrollWidth;
   }
 
+  showEmpty(on) {
+    if (this.empty) this.empty.hidden = !on;
+    this.pinButton.hidden = on;
+  }
+
+  /** Panel bez složky. Na serveru není žádná výchozí, dokud si uživatel nějaký server neotevře. */
+  clear() {
+    this.request++;
+    Object.assign(this, { path: "", parent: null, items: [], marked: new Set(), cursor: 0, anchor: 0 });
+    this.input.value = "";
+    this.showParts([]);
+    this.leaveButton.hidden = this.error.hidden = true;
+    this.node.removeAttribute("aria-busy");
+    this.showEmpty(true);
+    this.showGit(null);
+    save();
+  }
+
   /** Na nepřipojený server se nejdřív připojí; s quiet se jen vrátí false. */
   async open(path, select, quiet = false) {
     const request = ++this.request;
@@ -183,6 +204,7 @@ class Panel extends VirtualList {
       this.leaveButton.hidden = !sidebar?.serverOf(data.path);
       this.input.scrollLeft = this.input.scrollWidth;
       this.error.hidden = true;
+      this.showEmpty(false);
       const items = data.items.filter(i => showHidden || !i.hidden);
       const names = new Set(items.map(i => i.name));
       this.marked = same ? new Set([...this.marked].filter(n => names.has(n))) : new Set();
@@ -194,7 +216,7 @@ class Panel extends VirtualList {
       this.moveTo(found >= 0 ? found : Math.min(position, this.items.length - 1));
       if (!same) this.showGit(null);
       this.loadGit();
-      if (this === active) { follow(); shell.update(); }
+      if (this === active) follow();
       save();
       return true;
     } catch (e) {
@@ -270,8 +292,9 @@ class Panel extends VirtualList {
 
   up() {
     if (!this.parent) return;
-    const [outer, inner] = this.path.split("|");
-    const name = lastName(inner && inner !== "/" ? inner : outer);
+    const inside = this.path.indexOf("|");
+    const inner = inside < 0 ? "" : this.path.slice(inside + 1);
+    const name = lastName(inside < 0 ? this.path : inner && inner !== "/" ? inner : this.path.slice(0, inside));
     return this.open(this.parent, name);
   }
 
@@ -353,7 +376,7 @@ class Panel extends VirtualList {
   press(e) {
     if (this.navigate(e)) { /* hotovo */ }
     else if (e.altKey) return;
-    else if (e.key === "Enter" && e.ctrlKey) { const item = this.items[this.cursor]; if (item && !item.up) shell.insert(item.name); }
+    else if (e.key === "Enter" && e.ctrlKey) { const item = this.items[this.cursor]; if (item && !item.up) shell?.insert(item.name); }
     else if (e.key === "Enter") this.enter();
     else if (e.key === "Backspace") this.up();
     else if (e.key === "Tab" && !e.shiftKey) other().list.focus();
@@ -433,7 +456,7 @@ let typedTimer;
 let dragged = null;
 let active;
 const panels = [...root.querySelectorAll(".ex-panel")].map((node, i) => new Panel(node, i));
-const shell = new CommandLine(root.querySelector(".ex-shell"), {
+const shell = shared ? null : new CommandLine(root.querySelector(".ex-shell"), {
   // Svislice je jen v cestách na server a dovnitř archivu.
   folder: () => active?.path && !active.path.includes("|") ? active.path : null,
   go: path => active.open(path),
@@ -449,7 +472,6 @@ function activate(panel) {
   active = panel;
   for (const p of panels) p.node.classList.toggle("active", p === panel);
   follow();
-  shell.update();
 }
 
 // ---------- příkazy ----------
@@ -561,7 +583,7 @@ for (const input of Object.values(pickers)) {
     guard(() => sendFiles(active.path, list));
   });
 }
-const pick = input => active.canWrite === false ? toast(t("Do tohoto archivu zapisovat nejde.")) : input.click();
+const pick = input => active.canWrite === false ? toast(t("{0} je jen pro čtení.", active.path.split("|")[0])) : input.click();
 
 async function compareFiles() {
   const chosenFiles = active.targets();
@@ -585,10 +607,11 @@ function placesMenu(panel) {
     label: item.name, icon: item.icon, title: item.path, detail: item.total ? t("volné {0} z {1}", size(item.free), size(item.total)) : "",
     run: () => { activate(panel); item.enter ? item.enter() : panel.open(item.path).then(ok => ok && panel.list.focus()); }
   });
-  return sidebar.groups().flatMap(group => [
+  const entries = sidebar.groups().flatMap(group => [
     ...(group.id === "quick" ? [] : ["-"]), ...(group.id.startsWith("section:") || group.id === "servers" ? [{ heading: group.name }] : []),
     ...group.items.map(entry), ...(group.id === "servers" ? group.menu() : [])
   ]);
+  return entries[0] === "-" ? entries.slice(1) : entries;
 }
 
 /** Po příkazu gitu se načtou panely v repozitáři. Když složka na druhé větvi není, otevře se jeho kořen. */
@@ -603,8 +626,9 @@ const pinMenu = path => sidebar.pinMenu(path, lastName(path));
 
 let sidebar = null;
 let tree = null;
-/** Strom jen zvýrazní složku aktivního panelu, když je zrovna vidět. Sám nic nerozbaluje ani neposouvá. */
+/** Přizpůsobí stránku aktivnímu panelu. Strom jen zvýrazní složku, když je zrovna vidět. Sám nic nerozbaluje ani neposouvá. */
 function follow() {
+  shell?.update();
   if (tree && active.path) tree.mark(active.path);
 }
 
@@ -671,7 +695,7 @@ addEventListener("keydown", e => {
   else if (e.ctrlKey && e.key.toLowerCase() === "b") { e.preventDefault(); commands.tree(); }
   else if (e.ctrlKey && e.key.toLowerCase() === "h") { e.preventDefault(); commands.hidden(); }
   else if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "g") { e.preventDefault(); active.openGit(); }
-  else if (e.ctrlKey && e.key.toLowerCase() === "g") { e.preventDefault(); shell.input.focus(); }
+  else if (e.ctrlKey && e.key.toLowerCase() === "g") { e.preventDefault(); shell?.input.focus(); }
   else if (e.ctrlKey && e.key.toLowerCase() === "d") { e.preventDefault(); e.shiftKey ? commands.compareFiles() : commands.compareFolders(); }
   else if (e.ctrlKey) return;
   else if (keys[e.key]) {
@@ -756,14 +780,15 @@ function drawJobs(jobs) {
 activate(panels[0]);
 layout(saved.single === true);
 setHidden(showHidden);
-document.getElementById("ex-language").addEventListener("change", e => guard(async () => { await api("language", { code: e.target.value }); location.reload(); }));
+document.getElementById("ex-language")?.addEventListener("change", e => guard(async () => { await api("language", { code: e.target.value }); location.reload(); }));
 try {
   const [places, view] = await Promise.all([api("places"), api("sidebar")]);
   const enter = async path => {
     if (await active.open(path) && matchMedia("(max-width: 50rem)").matches) { showTree(false); active.list.focus(); }
   };
   const home = places.find(p => p.kind === "folder")?.path ?? places[0]?.path;
-  const leave = name => Promise.all(panels.filter(p => p.path.startsWith(name + "|")).map(p => p.open(home)));
+  const goHome = panel => home ? panel.open(home) : panel.clear();
+  const leave = name => Promise.all(panels.filter(p => p.path.startsWith(name + "|")).map(goHome));
   sidebar = new Sidebar(places, view, enter, () => { tree.show(sidebar.groups()); follow(); }, leave);
   tree = new Tree(treeNode, {
     open: place => place.enter ? place.enter() : guard(() => enter(place.path)),
@@ -781,9 +806,12 @@ try {
   // Uložené místo nemusí existovat, třeba odpojený disk.
   await Promise.all(panels.map(async (p, i) => {
     const last = saved.panels?.[i]?.path;
-    if (!last || !await p.open(last, undefined, true)) await p.open(home);
+    // K serveru s uloženým heslem se web po svém restartu připojí sám, na jiný by se hned po otevření ptal.
+    const quiet = !shared || !view.servers.find(s => last?.startsWith(s.name + "|"))?.remembered;
+    if (!last || !await p.open(last, undefined, quiet)) await goHome(p);
   }));
-  if (saved.tree) showTree(true);
+  // Na serveru je strom vidět hned, na mobilu by ale zakryl panely.
+  if (saved.tree ?? (shared && !matchMedia("(max-width: 50rem)").matches)) showTree(true);
   active.list.focus();
   watch();
 } catch (e) {

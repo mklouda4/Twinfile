@@ -670,5 +670,12 @@
   "Stažený instalátor neodpovídá tomu na GitHubu, proto se nespustí. Zkus to znovu.": "The downloaded installer doesn't match the one on GitHub, so it won't be started. Try again.",
   "Seznam novinek má jen vydaná verze.": "Only released versions have a list of changes.",
   "Vnitřní úpravy bez viditelných změn.": "Internal changes only.",
-  "S3 nevrátilo celý výpis složky.": "S3 did not return the complete folder listing."
+  "S3 nevrátilo celý výpis složky.": "S3 did not return the complete folder listing.",
+  "Tenhle druh připojení jde použít jen na vlastním počítači.": "This kind of connection only works on your own computer.",
+  "Uložit heslo (zašifrované na serveru)": "Save password (encrypted on the server)",
+  "Připnuté složky a servery": "Pinned folders and servers",
+  "Nejdřív otevři některý server.": "Open a server first.",
+  "Vyber server ve stromu, nebo přidej nový.": "Pick a server in the tree or add a new one.",
+  "Odhlásit": "Sign out",
+  "Přihlášení vypršelo, načti stránku znovu.": "Your sign-in has expired, reload the page."
 }

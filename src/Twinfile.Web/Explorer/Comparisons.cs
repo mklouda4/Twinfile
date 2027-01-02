@@ -93,6 +93,8 @@ public sealed class Comparisons(IHostApplicationLifetime lifetime)
         }
     }
 
+    public (Location Left, Location Right) Sides(int id) => (Find(id).Left, Find(id).Right);
+
     public async Task<int> RunAsync(int id, SyncRequest request, Jobs jobs)
     {
         Comparison comparison = Find(id);
@@ -120,9 +122,9 @@ public sealed class Comparisons(IHostApplicationLifetime lifetime)
             (SyncAction.DeleteRight, SyncAction.CopyToRight, comparison.Right)
         })
         {
-            if (plan.Any(p => p.Action == delete || p.Action == copy) && !side.FileSystem.CanWrite)
+            if (plan.Any(p => p.Action == delete || p.Action == copy))
             {
-                throw new ExplorerException(L.T("Do tohoto archivu zapisovat nejde."));
+                ExplorerApi.RequireWritable(side);
             }
         }
         IReadOnlySet<SyncAction> permanent = SyncRunner.PermanentDeletes(comparison.Left, comparison.Right, plan);

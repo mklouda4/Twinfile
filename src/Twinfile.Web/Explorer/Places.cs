@@ -10,21 +10,44 @@ public sealed class ExplorerException(string message) : IOException(message);
 
 public sealed record Place(string Name, string Path, string Kind, long Free = 0, long Total = 0);
 
-/// <summary>
-/// Celý počítač tak, jak ho vidí účet, pod kterým web běží: disky, síťová sdílení i vnitřky archivů.
-/// Jen pro místní režim; na serveru se smí jen přes <see cref="Files.SharedFolder"/>.
-/// </summary>
 public sealed record PathPart(string Text, string Path);
 
-public sealed class Places(Servers servers)
+/// <summary>Jen přidané servery. Na disk toho, na kterém web běží, se odsud dostat nedá. Cesta se píše „Jméno|/složka“.</summary>
+public sealed class ServerPlaces(Servers servers) : Places
 {
-    /// <summary>Odděluje archiv nebo jméno serveru od cesty uvnitř. Ve jménech na Windows být nemůže.</summary>
-    public const char Inside = '|';
+    public override bool FolderSizes => false;
 
+    public override IReadOnlyList<Place> All() => [];
+
+    public override Location Parse(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            throw new ExplorerException(L.T("Nejdřív otevři některý server."));
+        }
+        // Mezery na konci cesty se neořezávají, jméno jimi na Linuxu smí končit.
+        string[] parts = text.Split(Inside, 2);
+        string path = "/" + (parts.Length < 2 ? "" : parts[1].Trim('/'));
+        if (path.Split('/').Any(p => p is "." or ".."))
+        {
+            throw new ExplorerException(L.T("Tenhle druh cesty nejde otevřít."));
+        }
+        return servers.Find(parts[0].Trim()) is { } server ? new Location(server, path) : throw Sidebar.Unknown(parts[0]);
+    }
+}
+
+/// <summary>
+/// Celý počítač tak, jak ho vidí účet, pod kterým web běží: disky, síťová sdílení i vnitřky archivů.
+/// Jen pro místní režim; na serveru se smí jen přes <see cref="ServerPlaces"/>.
+/// </summary>
+public sealed class LocalPlaces(Servers servers, Sidebar sidebar) : Places
+{
     // Zápisy do téhož ZIPu se řadí za sebe jen v rámci jedné instance.
     private readonly ConcurrentDictionary<string, ZipFileSystem> _zips = new(StringComparer.OrdinalIgnoreCase);
 
-    public static IReadOnlyList<Place> All()
+    public override bool FolderSizes => sidebar.FolderSizes;
+
+    public override IReadOnlyList<Place> All()
     {
         List<Place> places = [];
         foreach (DriveInfo drive in DriveInfo.GetDrives())
@@ -65,7 +88,7 @@ public sealed class Places(Servers servers)
         return places;
     }
 
-    public Location Parse(string? text)
+    public override Location Parse(string? text)
     {
         text = (text ?? "").Trim().Trim('"');
         int inside = text.IndexOf(Inside);
@@ -110,6 +133,20 @@ public sealed class Places(Servers servers)
         string inner = text[(inside + 1)..];
         return new Location(archive, inner == "" ? archive.Root : inner);
     }
+}
+
+/// <summary>Místa, která jde ve správci otevřít, a jejich zápis pro prohlížeč.</summary>
+public abstract class Places
+{
+    /// <summary>Odděluje archiv nebo server od cesty uvnitř. Ve jménech na Windows být nemůže.</summary>
+    public const char Inside = '|';
+
+    /// <summary>Počítat velikosti složek samo, bez označení.</summary>
+    public abstract bool FolderSizes { get; }
+
+    public abstract IReadOnlyList<Place> All();
+
+    public abstract Location Parse(string? text);
 
     public static string Format(IFileSystem fs, string path) => fs is LocalFileSystem ? path : (fs.ArchivePath ?? fs.DisplayName) + Inside + path;
 

@@ -22,7 +22,7 @@ public sealed class NotConnectedException(string server) : IOException(L.F($"Ser
 }
 
 /// <summary>Otevřená spojení se servery. Drží se do odpojení nebo do konce webu.</summary>
-public sealed class Servers(Sidebar sidebar) : IAsyncDisposable
+public sealed class Servers(Sidebar sidebar, Passwords passwords) : IAsyncDisposable
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
 
@@ -57,7 +57,9 @@ public sealed class Servers(Sidebar sidebar) : IAsyncDisposable
                 sidebar.Trust(profile, fingerprint);
                 profile.HostFingerprint = fingerprint;
             }
-            if (request.Secret == null && profile.ProtectedSecret == null && !Connections.IsAnonymous(profile))
+            string? secret = request.Secret ?? (profile.ProtectedSecret is { } stored ? passwords.Unprotect(stored) : null);
+            profile.ProtectedSecret = null;
+            if (secret == null && !Connections.IsAnonymous(profile))
             {
                 return new ConnectResult(Password: true);
             }
@@ -65,7 +67,7 @@ public sealed class Servers(Sidebar sidebar) : IAsyncDisposable
             timeout.CancelAfter(Timeout);
             try
             {
-                home = await Task.Run(() => Connections.OpenAsync(profile, request.Secret, timeout.Token), timeout.Token);
+                home = await Task.Run(() => Connections.OpenAsync(profile, secret, timeout.Token), timeout.Token);
             }
             catch (UnknownHostKeyException ex)
             {

@@ -12,7 +12,7 @@ public sealed record SectionView(string Name, bool Own, IReadOnlyList<PinnedFold
 /// <summary>Server bez tajných údajů; heslo se do prohlížeče nikdy neposílá.</summary>
 public sealed record ServerView(string Name, ConnectionKind Kind, bool Own, string Address, int Port, string User, string? PrivateKeyPath, string Region, bool Remembered, bool Connected = false);
 
-public sealed record SidebarView(IReadOnlyList<PinnedFolder> Pinned, IReadOnlyList<SectionView> Sections, IReadOnlyList<ServerView> Servers, bool CanRemember);
+public sealed record SidebarView(IReadOnlyList<PinnedFolder> Pinned, IReadOnlyList<SectionView> Sections, IReadOnlyList<ServerView> Servers, bool CanRemember, bool Shared);
 
 public sealed record PinRequest(string? Path, string? Section, bool Pinned);
 
@@ -46,9 +46,13 @@ public sealed class Sidebar
     private readonly string _desktopPath;
     private readonly string _ownPath;
     private readonly Data _own;
+    private readonly Passwords _passwords;
+    private readonly bool _shared;
 
-    public Sidebar(IConfiguration configuration)
+    /// <param name="shared">Web na serveru: připojení nesmí vést na disk ani do souborů toho serveru.</param>
+    public Sidebar(IConfiguration configuration, Passwords passwords, bool shared)
     {
+        (_passwords, _shared) = (passwords, shared);
         string directory = configuration["DataDirectory"] is { Length: > 0 } custom ? custom : JsonStore.DataDirectory;
         _desktopPath = Path.Combine(directory, "settings.json");
         _ownPath = Path.Combine(directory, "web.json");
@@ -74,7 +78,7 @@ public sealed class Sidebar
             }
             return new SidebarView(Merge(desktop.Pinned, _own.Pinned), sections,
                 [.. Servers(desktop).Select(s => new ServerView(s.Name, s.Profile.Kind, s.Own, s.Profile.Address, s.Profile.Port, s.Profile.User, s.Profile.PrivateKeyPath, s.Profile.Region, s.Profile.ProtectedSecret != null))],
-                Secrets.CanStore);
+                _passwords.CanStore, _shared);
         }
     }
 
@@ -158,6 +162,10 @@ public sealed class Sidebar
         {
             throw new ExplorerException(L.T("Vyplň adresu serveru."));
         }
+        if (_shared && (request.Kind == ConnectionKind.Smb || !string.IsNullOrWhiteSpace(request.PrivateKeyPath)))
+        {
+            throw new ExplorerException(L.T("Tenhle druh připojení jde použít jen na vlastním počítači."));
+        }
         if (request.Kind is ConnectionKind.Sftp or ConnectionKind.Ftp or ConnectionKind.Ftps && request.Port is < 1 or > 65535)
         {
             throw new ExplorerException(L.T("Port musí být číslo od 1 do 65535."));
@@ -178,8 +186,10 @@ public sealed class Sidebar
         {
             throw new ExplorerException(L.F($"„{name}“ už existuje."));
         }
-        string? secret = !request.Remember || !Secrets.CanStore ? null
-            : string.IsNullOrEmpty(request.Secret) && profile?.ProtectedSecret is { } stored ? stored : Secrets.Protect(request.Secret ?? "");
+        // Uložené heslo patří ke konkrétnímu serveru a účtu. Po jejich změně by ho web poslal někomu jinému, proto se zeptá znovu.
+        bool sameTarget = profile != null && (profile.Kind, profile.Address, profile.Port, profile.User) == (request.Kind, address, request.Port, (request.User ?? "").Trim());
+        string? secret = !request.Remember || !_passwords.CanStore ? null
+            : string.IsNullOrEmpty(request.Secret) && profile?.ProtectedSecret is { } stored ? (sameTarget ? stored : null) : _passwords.Protect(request.Secret ?? "");
         if (profile == null)
         {
             _own.Connections.Add(profile = new ConnectionProfile());

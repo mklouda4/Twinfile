@@ -1,5 +1,8 @@
 // Společné pomůcky správce souborů: překlad, komunikace se serverem, dialogy a seznam, který kreslí jen viditelné řádky.
 
+/** Na serveru jsou jen přidané servery, bez místních disků, Gitu a příkazové řádky. */
+export const shared = document.getElementById("explorer").hasAttribute("data-shared");
+
 export async function api(path, body, options = {}) {
   const response = await fetch("api/" + path, body === undefined ? options : {
     ...options,
@@ -13,6 +16,7 @@ export async function api(path, body, options = {}) {
 }
 
 export async function problem(status, read) {
+  if (status === 401 && shared) return t("Přihlášení vypršelo, načti stránku znovu.");
   if (status === 401) return t("Web byl spuštěn znovu. Otevři adresu s klíčem, kterou vypsal web.ps1.");
   const body = await Promise.resolve().then(read).catch(() => null);
   return body?.error ?? t("Server odpověděl chybou {0}.", status);

@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Net.Sockets;
-using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Net.Http.Headers;
 using Renci.SshNet.Common;
@@ -45,16 +44,21 @@ public static class ExplorerApi
         return view with { Servers = [.. view.Servers.Select(s => s with { Connected = servers.IsConnected(s.Name) })] };
     }
 
-    public static void MapExplorer(this WebApplication app)
+    /// <param name="shared">Web na serveru: jen přidané servery, bez místních disků, Gitu a příkazové řádky.</param>
+    public static void MapExplorer(this WebApplication app, bool shared)
     {
+        // Na serveru je víc uživatelů, musí jít dohledat, kdo co udělal.
+        void Log(HttpContext context, string action, IEnumerable<string> paths, string? target = null)
+        {
+            if (shared)
+            {
+                app.Logger.LogInformation("{Action}: {Paths}{Target}, uživatel {User}", action, string.Join(", ", paths), target == null ? "" : " → " + target, context.User.Identity?.Name);
+            }
+        }
+
         ConcurrentDictionary<string, string[]> downloads = new();
         RouteGroupBuilder api = app.MapGroup("/api").AddEndpointFilter(async (context, next) =>
         {
-            // Chybu rozhraní nesmí nahradit stránka „nenalezeno“.
-            if (context.HttpContext.Features.Get<IStatusCodePagesFeature>() is { } pages)
-            {
-                pages.Enabled = false;
-            }
             HttpRequest request = context.HttpContext.Request;
             if (!HttpMethods.IsGet(request.Method) && request.Headers[Header] != "1")
             {
@@ -72,46 +76,26 @@ public static class ExplorerApi
             }
         });
 
-        api.MapGet("/places", () => Task.Run(Places.All));
+        api.MapGet("/places", (Places places) => Task.Run(places.All));
 
-        api.MapGet("/sidebar", (Sidebar sidebar, Servers servers) => View(sidebar, servers));
-        api.MapPost("/sidebar/pin", (PinRequest request, Sidebar sidebar, Servers servers, Places places) =>
+        MapSidebar(api, Log);
+        if (!shared)
         {
-            string path = request.Path ?? "";
-            if (request.Pinned)
+            api.MapGit();
+            api.MapShell();
+            api.MapPost("/language", (LanguageRequest request, HttpContext context) =>
             {
-                Location folder = places.Parse(path);
-                path = Places.Format(folder.FileSystem, folder.Path);
-            }
-            sidebar.Pin(path, request.Section, request.Pinned);
-            return View(sidebar, servers);
-        });
-        api.MapPost("/sidebar/section", (SectionRequest request, Sidebar sidebar, Servers servers) =>
-        {
-            sidebar.SaveSection(request);
-            return View(sidebar, servers);
-        });
-        api.MapPost("/sidebar/section/remove", (SectionRequest request, Sidebar sidebar, Servers servers) =>
-        {
-            sidebar.RemoveSection(request.Name);
-            return View(sidebar, servers);
-        });
-        api.MapPost("/server", (ServerRequest request, Sidebar sidebar, Servers servers) =>
-        {
-            sidebar.SaveServer(request);
-            servers.Forget(request.Original);
-            return View(sidebar, servers);
-        });
-        api.MapPost("/server/remove", async (ServerRequest request, Sidebar sidebar, Servers servers, CancellationToken ct) =>
-        {
-            sidebar.RemoveServer(request.Name);
-            await servers.DisconnectAsync(new DisconnectRequest(request.Name, true), ct);
-            return View(sidebar, servers);
-        });
-        api.MapPost("/server/connect", (ConnectRequest request, Servers servers, CancellationToken ct) => servers.ConnectAsync(request, ct));
-        api.MapPost("/server/disconnect", (DisconnectRequest request, Servers servers, CancellationToken ct) => servers.DisconnectAsync(request, ct));
+                if (L.Available.All(a => a.Code != request.Code))
+                {
+                    return Results.BadRequest();
+                }
+                context.Response.Cookies.Append(LanguageCookie, request.Code!, new CookieOptions { HttpOnly = true, SameSite = Microsoft.AspNetCore.Http.SameSiteMode.Strict, IsEssential = true, MaxAge = TimeSpan.FromDays(400) });
+                L.Use(request.Code);
+                return Results.NoContent();
+            });
+        }
 
-        api.MapGet("/list", async (string? path, Places places, Sidebar sidebar, CancellationToken ct) =>
+        api.MapGet("/list", async (string? path, Places places, CancellationToken ct) =>
         {
             Location location = places.Parse(path);
             IReadOnlyList<FileEntry> entries = await location.FileSystem.ListAsync(location.Path, ct);
@@ -124,7 +108,7 @@ public static class ExplorerApi
                 separator = local ? Path.DirectorySeparatorChar : '/',
                 canWrite = location.FileSystem.CanWrite,
                 recycle = RecycleBin.IsAvailable(location),
-                measureAll = local && LocalFileSystem.IsOnFixedDisk(location.Path) && sidebar.FolderSizes,
+                measureAll = local && LocalFileSystem.IsOnFixedDisk(location.Path) && places.FolderSizes,
                 items = entries.Select(e => new ListItem(e.Name, e.IsDirectory, e.Size, e.ModifiedUtc, e.IsHidden, e.IsLink, local && !e.IsDirectory && Archives.TryOpen(e.Path) != null))
             };
         });
@@ -201,6 +185,7 @@ public static class ExplorerApi
                 return Results.NotFound();
             }
             (Location folder, IReadOnlyList<FileEntry> entries) = await places.FindAsync(paths, ct);
+            Log(context, "Stažení", paths);
             Servers.Work work = servers.Use(L.F($"Stahuji {What(entries)}"), ct, folder.FileSystem);
             // Odpojení serveru stahování přeruší; prohlížeč pozná, že soubor není celý.
             context.Response.RegisterForDispose(work.Token.Register(context.Abort));
@@ -225,7 +210,7 @@ public static class ExplorerApi
             return Results.Empty;
         });
 
-        api.MapPost("/copy", async (CopyRequest request, Places places, Jobs jobs, CancellationToken ct) =>
+        api.MapPost("/copy", async (CopyRequest request, Places places, Jobs jobs, HttpContext context, CancellationToken ct) =>
         {
             (Location from, IReadOnlyList<FileEntry> entries) = await places.FindAsync(request.Paths, ct);
             Location target = places.Parse(request.Target);
@@ -244,11 +229,12 @@ public static class ExplorerApi
                 // Stránka se zeptá a pošle požadavek znovu s Duplicate.
                 return Results.Ok(new { same });
             }
+            Log(context, request.Move ? "Přesun" : "Kopírování", request.Paths!, request.Target);
             string title = request.Move ? L.F($"Přesouvám {What(entries)}") : L.F($"Kopíruji {What(entries)}");
             return Results.Ok(new { id = jobs.Start(title, async (progress, ask, stop) => await new CopyEngine(ask).RunAsync(same ? await CopyEngine.DuplicatesAsync(from, entries, target, stop) : CopyEngine.Items(from, entries, target), request.Move, progress, stop), from.FileSystem, target.FileSystem) });
         });
 
-        api.MapPost("/delete", async (DeleteRequest request, Places places, Jobs jobs, CancellationToken ct) =>
+        api.MapPost("/delete", async (DeleteRequest request, Places places, Jobs jobs, HttpContext context, CancellationToken ct) =>
         {
             (Location folder, IReadOnlyList<FileEntry> entries) = await places.FindAsync(request.Paths, ct);
             RequireWritable(folder);
@@ -257,6 +243,7 @@ public static class ExplorerApi
             {
                 throw new ExplorerException(L.T("Tady koš není, položky jde smazat jen natrvalo."));
             }
+            Log(context, request.Permanent ? "Smazání natrvalo" : "Smazání do koše", request.Paths!);
             return new { id = jobs.Start(L.F($"Mažu {What(entries)}"), (_, _, stop) => DeleteAsync(folder.FileSystem, entries, request.Permanent, stop), folder.FileSystem) };
         });
 
@@ -269,7 +256,7 @@ public static class ExplorerApi
             return new { name };
         });
 
-        api.MapPost("/rename", async (NameRequest request, Places places, CancellationToken ct) =>
+        api.MapPost("/rename", async (NameRequest request, Places places, HttpContext context, CancellationToken ct) =>
         {
             (Location folder, IReadOnlyList<FileEntry> entries) = await places.FindAsync(request.Path == null ? null : [request.Path], ct);
             string name = NewName(folder, request.Name);
@@ -282,6 +269,7 @@ public static class ExplorerApi
             {
                 await RequireFreeAsync(folder.Child(name), ct);
             }
+            Log(context, "Přejmenování", [request.Path!], name);
             await folder.FileSystem.RenameAsync(entries[0], folder.Child(name).Path, ct);
             return new { name };
         });
@@ -313,6 +301,7 @@ public static class ExplorerApi
             }
             Location target = places.Parse(path);
             RequireWritable(target);
+            Log(request.HttpContext, "Nahrání", [name], path);
             using Servers.Work work = servers.Use(L.F($"Nahrávám „{name}“"), ct, target.FileSystem);
             try
             {
@@ -343,7 +332,12 @@ public static class ExplorerApi
         });
         api.MapGet("/compare/{id:int}", (int id, Comparisons comparisons, CancellationToken ct) => comparisons.GetAsync(id, ct));
         api.MapPost("/compare/{id:int}/close", (int id, Comparisons comparisons) => comparisons.Close(id));
-        api.MapPost("/compare/{id:int}/run", async (int id, SyncRequest request, Comparisons comparisons, Jobs jobs) => new { id = await comparisons.RunAsync(id, request, jobs) });
+        api.MapPost("/compare/{id:int}/run", async (int id, SyncRequest request, Comparisons comparisons, Jobs jobs, HttpContext context) =>
+        {
+            (Location left, Location right) = comparisons.Sides(id);
+            Log(context, "Synchronizace", [Places.Format(left.FileSystem, left.Path)], Places.Format(right.FileSystem, right.Path));
+            return new { id = await comparisons.RunAsync(id, request, jobs) };
+        });
         api.MapGet("/compare/{id:int}/diff/{index:int}", (int id, int index, bool? space, Comparisons comparisons, CancellationToken ct) => comparisons.DiffAsync(id, index, space == true, ct));
         api.MapGet("/diff", async (string left, string right, bool? space, Places places, CancellationToken ct) =>
         {
@@ -352,25 +346,53 @@ public static class ExplorerApi
             return await Comparisons.DiffAsync(leftFolder.FileSystem, l[0], rightFolder.FileSystem, r[0], space == true, ct);
         });
 
-        api.MapGit();
-        api.MapShell();
-
         api.MapGet("/texts", () => new { language = L.Language, culture = L.Culture.Name, texts = L.Load(L.Language) });
-        api.MapPost("/language", (LanguageRequest request, HttpContext context) =>
-        {
-            if (L.Available.All(a => a.Code != request.Code))
-            {
-                return Results.BadRequest();
-            }
-            context.Response.Cookies.Append(LanguageCookie, request.Code!, new CookieOptions { HttpOnly = true, SameSite = Microsoft.AspNetCore.Http.SameSiteMode.Strict, IsEssential = true, MaxAge = TimeSpan.FromDays(400) });
-            L.Use(request.Code);
-            return Results.NoContent();
-        });
-
         api.MapGet("/jobs", (Jobs jobs) => jobs.All());
         api.MapPost("/jobs/{id:int}/answer", (int id, AnswerRequest answer, Jobs jobs) =>
             Enum.IsDefined(answer.Choice) && jobs.Answer(id, answer.Question, new ConflictDecision(answer.Choice, answer.All)) ? Results.NoContent() : Results.NotFound());
         api.MapPost("/jobs/{id:int}/close", (int id, Jobs jobs) => jobs.Close(id));
+    }
+
+    private static void MapSidebar(RouteGroupBuilder api, Action<HttpContext, string, IEnumerable<string>, string?> log)
+    {
+        api.MapGet("/sidebar", (Sidebar sidebar, Servers servers) => View(sidebar, servers));
+        api.MapPost("/sidebar/pin", (PinRequest request, Sidebar sidebar, Servers servers, Places places) =>
+        {
+            string path = request.Path ?? "";
+            if (request.Pinned)
+            {
+                Location folder = places.Parse(path);
+                path = Places.Format(folder.FileSystem, folder.Path);
+            }
+            sidebar.Pin(path, request.Section, request.Pinned);
+            return View(sidebar, servers);
+        });
+        api.MapPost("/sidebar/section", (SectionRequest request, Sidebar sidebar, Servers servers) =>
+        {
+            sidebar.SaveSection(request);
+            return View(sidebar, servers);
+        });
+        api.MapPost("/sidebar/section/remove", (SectionRequest request, Sidebar sidebar, Servers servers) =>
+        {
+            sidebar.RemoveSection(request.Name);
+            return View(sidebar, servers);
+        });
+        api.MapPost("/server", (ServerRequest request, Sidebar sidebar, Servers servers, HttpContext context) =>
+        {
+            sidebar.SaveServer(request);
+            log(context, "Uložení serveru", [request.Name ?? ""], request.Address);
+            servers.Forget(request.Original);
+            return View(sidebar, servers);
+        });
+        api.MapPost("/server/remove", async (ServerRequest request, Sidebar sidebar, Servers servers, HttpContext context, CancellationToken ct) =>
+        {
+            sidebar.RemoveServer(request.Name);
+            log(context, "Odebrání serveru", [request.Name ?? ""], null);
+            await servers.DisconnectAsync(new DisconnectRequest(request.Name, true), ct);
+            return View(sidebar, servers);
+        });
+        api.MapPost("/server/connect", (ConnectRequest request, Servers servers, CancellationToken ct) => servers.ConnectAsync(request, ct));
+        api.MapPost("/server/disconnect", (DisconnectRequest request, Servers servers, CancellationToken ct) => servers.DisconnectAsync(request, ct));
     }
 
     private static async Task<OperationResult> DeleteAsync(IFileSystem fs, IReadOnlyList<FileEntry> entries, bool permanent, CancellationToken ct)
@@ -400,11 +422,11 @@ public static class ExplorerApi
 
     private static string What(IReadOnlyList<FileEntry> entries) => entries.Count == 1 ? $"„{entries[0].Name}“" : L.F($"vybrané položky ({entries.Count})");
 
-    private static void RequireWritable(Location location)
+    internal static void RequireWritable(Location location)
     {
         if (!location.FileSystem.CanWrite)
         {
-            throw new ExplorerException(L.T("Do tohoto archivu zapisovat nejde."));
+            throw new ExplorerException(location.FileSystem.ArchivePath == null ? L.F($"{location.FileSystem.DisplayName} je jen pro čtení.") : L.T("Do tohoto archivu zapisovat nejde."));
         }
     }
 

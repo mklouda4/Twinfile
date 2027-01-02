@@ -1,5 +1,5 @@
 // Připnuté složky, vlastní sekce a servery.
-import { api, ask, check, el, guard, t, toast } from "./ui.js";
+import { api, ask, check, el, guard, shared, t, toast } from "./ui.js";
 
 const same = (a, b) => a.includes("|") || b.includes("|") ? a === b : a.replace(/[\\/]+$/, "").toLowerCase() === b.replace(/[\\/]+$/, "").toLowerCase();
 const cancel = () => ({ label: t("Zrušit"), value: "" });
@@ -46,7 +46,7 @@ export class Sidebar {
     return [
       { id: "quick", name: t("Rychlý přístup"), menu: () => [this.addSection()], items: [...this.places.filter(p => p.kind === "folder").map(p => ({ ...p, icon: "folder" })), ...pinned.map(f => this.folder(f, null))] },
       ...sections.map(s => ({ id: "section:" + s.name, name: s.name, menu: () => this.sectionMenu(s), items: s.folders.map(f => this.folder(f, s.name)) })),
-      { id: "computer", name: t("Tento počítač"), items: drives },
+      ...(shared ? [] : [{ id: "computer", name: t("Tento počítač"), items: drives }]),
       { id: "servers", name: t("Servery"), menu: () => [this.addServer()], items: servers.map(s => this.server(s)) }
     ];
   }
@@ -111,7 +111,7 @@ export class Sidebar {
   async editServer(server) {
     const input = (value, more = {}) => el("input", { type: "text", value, spellcheck: false, autocomplete: "off", autocapitalize: "none", ...more });
     const row = (label, node) => { const text = el("span", {}, label); return Object.assign(el("label", { className: "field" }, text, node), { text }); };
-    const kinds = [["Sftp", "SFTP"], ["Smb", t("SMB (sdílená složka)")], ["S3", "S3 (RustFS, MinIO, AWS)"], ["Ftps", t("FTPS (šifrované FTP)")], ["Ftp", t("FTP (nešifrované)")]].map(([value, label]) => {
+    const kinds = [["Sftp", "SFTP"], ["Smb", t("SMB (sdílená složka)")], ["S3", "S3 (RustFS, MinIO, AWS)"], ["Ftps", t("FTPS (šifrované FTP)")], ["Ftp", t("FTP (nešifrované)")]].filter(([value]) => !shared || value !== "Smb").map(([value, label]) => {
       const radio = el("input", { type: "radio", name: "kind", value, checked: value === (server?.kind ?? "Sftp"), onchange: () => {
         // Ručně zadaný port zůstane, výchozí se přepne podle typu.
         if (["21", "22"].includes(port.value)) port.value = value.startsWith("Ftp") ? 21 : 22;
@@ -126,7 +126,7 @@ export class Sidebar {
     const secret = el("input", { type: "password", autocomplete: "off", placeholder: server?.remembered ? t("Uložené, vyplň jen pro změnu") : "" });
     const key = input(server?.privateKeyPath ?? "");
     const region = input(server?.region ?? "us-east-1");
-    const remember = check(this.view.canRemember ? t("Uložit heslo (zašifrované pro můj účet Windows)") : t("Heslo jde uložit jen na Windows"), !!server?.remembered);
+    const remember = check(shared ? t("Uložit heslo (zašifrované na serveru)") : this.view.canRemember ? t("Uložit heslo (zašifrované pro můj účet Windows)") : t("Heslo jde uložit jen na Windows"), !!server?.remembered);
     remember.input.disabled = !this.view.canRemember;
     const rows = { address: row("", address), port: row(t("Port"), port), user: row("", user), secret: row("", secret), key: row(t("Soubor se soukromým klíčem (nepovinné)"), key), region: row(t("Region"), region) };
     const plain = el("p", { className: "muted" }, t("Heslo i soubory půjdou po síti nešifrovaně. Jestli to server umí, zvol FTPS nebo SFTP."));
@@ -135,8 +135,8 @@ export class Sidebar {
       const now = kind();
       rows.address.text.textContent = { Sftp: t("Server"), Ftps: t("Server"), Ftp: t("Server"), Smb: t("Cesta (\\\\server\\sdílení)"), S3: t("Adresa (například http://nas:9000)") }[now];
       rows.user.text.textContent = { Sftp: t("Uživatel"), Ftps: t("Uživatel (prázdné = anonymně)"), Ftp: t("Uživatel (prázdné = anonymně)"), Smb: t("Uživatel (prázdné = přihlášený účet)"), S3: "Access key" }[now];
-      rows.secret.text.textContent = { Sftp: t("Heslo (nebo heslo ke klíči)"), Ftps: t("Heslo"), Ftp: t("Heslo"), Smb: t("Heslo"), S3: "Secret key" }[now];
-      rows.key.hidden = now !== "Sftp";
+      rows.secret.text.textContent = { Sftp: shared ? t("Heslo") : t("Heslo (nebo heslo ke klíči)"), Ftps: t("Heslo"), Ftp: t("Heslo"), Smb: t("Heslo"), S3: "Secret key" }[now];
+      rows.key.hidden = shared || now !== "Sftp";
       rows.port.hidden = port.disabled = now === "Smb" || now === "S3";
       plain.hidden = now !== "Ftp";
       rows.region.hidden = now !== "S3";

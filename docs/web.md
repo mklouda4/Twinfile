@@ -1,6 +1,6 @@
 # Webové rozhraní
 
-> Stav k 26. 12. 2026: v `src/Twinfile.Web` je správce souborů pro vlastní počítač a část jen pro čtení na server. Ta zatím není nikde nasazená. Přihlášení proti skutečnému Authly a sestavení v Dockeru nejsou vyzkoušené.
+> Stav k 2. 1. 2027: v `src/Twinfile.Web` je jeden správce souborů pro vlastní počítač i pro server. Na serveru otevírá jen servery, které si v něm přidáš. Přihlášení přes Authly a běh v Dockeru jsou vyzkoušené s předchozí verzí, připojení ke skutečnému NASu zatím ne.
 
 ## Na vlastním počítači
 
@@ -53,26 +53,37 @@ Jde jen z vydané verze (`publish.ps1`), spouští se ve složce, kde má zůsta
 - Když web na pozadí nenaběhne, důvod je v `%APPDATA%\Twinfile\web.log`.
 - Instalátor při aktualizaci web na pozadí sám zastaví a zase spustí. Při ruční výměně souborů nejdřív spusť `-Uninstall`, jinak jsou zamčené.
 
-Tahle část se zapne jen v prostředí Development s `LocalOnly=true`. Na serveru není vůbec dostupná.
+Přístup k diskům počítače, příkazová řádka a Git se zapnou jen v prostředí Development s `LocalOnly=true`. Na serveru nejsou vůbec dostupné.
 
-## Nastavení na serveru
+## Na serveru
+
+Stejný správce jako na vlastním počítači: strom, dva panely, nahrávání, kopírování, přesun, přejmenování, náhled, stažení a porovnání. Liší se v tomhle:
+
+- Otevře jen servery přidané ve stromu u skupiny Servery: SFTP, FTPS, FTP a S3. Na hostiteli ani v kontejneru se kvůli nim nic nepřipojuje a nová složka na serveru je vidět hned.
+- Na disk kontejneru se odsud dostat nedá. Proto tu není SMB (to potřebuje Windows) ani přihlášení souborem s klíčem.
+- Přidané servery jsou společné pro všechny, kdo mají požadovanou roli. Co smějí číst a zapisovat, určují práva účtu, kterým se web k serveru přihlašuje.
+- Uložená hesla jsou zašifrovaná klíčem ze svazku `/keys`, do prohlížeče se neposílají. Kdo má oba svazky, hesla si přečte. Bez klíčů se web na heslo znovu zeptá.
+- Smazání na serveru je natrvalo, koš tam není.
+- Kdo co stáhl, nahrál, změnil nebo smazal, je v logu kontejneru.
+- Přenos mezi dvěma servery i v rámci jednoho jde přes kontejner. Stahování z FTP nejde po přerušení navázat.
+
+### Nastavení
 
 | Proměnná prostředí | Význam |
 |---|---|
-| `Folders__0__Name`, `Folders__0__Path` | jméno a úplná cesta povolené složky, další mají číslo 1, 2… |
-| `FoldersRoot` | místo seznamu: zpřístupní každou podsložku téhle složky pod jejím jménem. Platí, jen když `Folders` chybí. Skryté složky a odkazy vynechá, nové najde po restartu |
 | `Authly__Authority` | adresa Authly přesně včetně koncového lomítka |
 | `Authly__ClientId`, `Authly__ClientSecret` | klient z Authly; tajemství nepatří do repozitáře |
 | `Authly__Role` | požadovaná role, výchozí je `admin` |
+| `DataDirectory` | kde jsou přidané servery a připnuté složky, v kontejneru `/settings` |
 | `Proxy__Networks__0` | síť, ze které přistupuje Traefik, třeba `172.18.0.0/16`; jen té se věří hlavičky `X-Forwarded-*` |
 
 V Authly se založí klient typu Confidential se zapnutým PKCE a návratovou adresou `https://<adresa>/signin-oidc`. Bez nastaveného přihlášení se web nespustí.
 
     docker build -f src/Twinfile.Web/Dockerfile -t twinfile-web .
 
-Hotový obraz `ghcr.io/mklouda4/twinfile` vydává `release.yml` s každou verzí. Stack pro Portainer je v `docker-compose.portainer.yml`, vlastní cesty, adresy a tajemství se zadávají jen v Portaineru.
+Hotový obraz `ghcr.io/mklouda4/twinfile` vydává `release.yml` s každou verzí. Stack pro Portainer je v `docker-compose.portainer.yml`, vlastní adresy a tajemství se zadávají jen v Portaineru.
 
-Kontejner poslouchá na portu 8080. Složky se připojují jen pro čtení (`:ro`) a svazek `/keys` drží klíče k přihlašovací cookie.
+Kontejner poslouchá na portu 8080. Svazek `/keys` drží klíče k přihlašovací cookie a uloženým heslům, `/settings` přidané servery.
 
 ## Proč
 
@@ -90,10 +101,10 @@ UI se píše znovu, protože seznamy, prohlížeč a porovnání jsou v desktopu
 
 ## Přihlášení a bezpečnost
 
-- [ ] Publikace přes Traefik
+- [x] Publikace přes Traefik
 - [x] Přihlášení přes Authly (OIDC) vyžaduje samotná aplikace, aby nešla obejít přímo přes IP a port
-- [x] Přístup jen do vyjmenovaných složek, včetně kontroly `..` a symbolických odkazů
-- [x] Režim jen pro čtení, běh pod neprivilegovaným účtem
+- [x] Přístup jen k přidaným serverům, ne na disk kontejneru
+- [x] Běh pod neprivilegovaným účtem
 - [ ] Samostatný účet na NASu; zálohy Proxmoxu nepřipojovat, nebo jen pro čtení
 - [x] Žádný terminál ani příkazová řádka
 - [ ] Vlastní koš, mazání přes síťové připojení bývá nevratné
@@ -102,8 +113,8 @@ UI se píše znovu, protože seznamy, prohlížeč a porovnání jsou v desktopu
 
 ## Drag and drop (povinné)
 
-- [x] Mezi panely a na konkrétní složku; přenos proběhne na serveru (zatím jen na vlastním počítači)
-- [x] Z počítače na web: soubory i celé složky (zatím jen na vlastním počítači)
+- [x] Mezi panely a na konkrétní složku; přenos proběhne na serveru
+- [x] Z počítače na web: soubory i celé složky
 - [ ] Nahrávání po částech s navázáním po výpadku
 - [ ] Z webu do počítače: prohlížeče spolehlivě umí nejvýš jeden soubor (Chrome, Edge), pro víc souborů a složky tlačítko „Stáhnout jako ZIP“
 
@@ -122,5 +133,5 @@ UI se píše znovu, protože seznamy, prohlížeč a porovnání jsou v desktopu
 ## Postup
 
 1. Hotovo: testy jádra, hlavně kopírování a mazání.
-2. Hotovo, čeká na nasazení: web jen pro čtení: přihlášení, procházení, náhled, stahování, porovnání dvou složek.
-3. Zápis: na vlastním počítači hotové kopírování, přesun, mazání do koše tažení mezi panely, nahrávání a synchronizace složek. Zbývá zápis na serveru.
+2. Hotovo: přihlášení, procházení, náhled, stahování a porovnání na serveru.
+3. Hotovo, čeká na vyzkoušení na skutečném NASu: zápis na serveru a synchronizace složek přes přidané servery.

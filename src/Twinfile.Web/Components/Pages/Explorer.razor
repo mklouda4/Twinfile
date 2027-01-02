@@ -3,9 +3,11 @@
 @using System.Reflection
 @using Twinfile.Core.Localization
 @using Twinfile.Core.Operations
+@using Twinfile.Web.Explorer
+@inject Places Places
 
 <PageTitle>Twinfile</PageTitle>
-<div class="explorer" id="explorer">
+<div class="explorer" id="explorer" data-shared="@Shared">
     <header class="ex-top">
         <img class="brand-logo" src="favicon.ico" alt="" width="28" height="28" />
         <h1>Twinfile <small>@Version</small></h1>
@@ -27,12 +29,24 @@
             <button type="button" data-theme-choice="light" aria-pressed="false" aria-label='@L.T("Světlý")' title='@L.T("Světlý")'><Icon Name="sun" /></button>
             <button type="button" data-theme-choice="dark" aria-pressed="false" aria-label='@L.T("Tmavý")' title='@L.T("Tmavý")'><Icon Name="moon" /></button>
         </div>
+        @if (Shared)
+        {
+            <AuthorizeView>
+                <form method="post" action="logout">
+                    <AntiforgeryToken />
+                    <button class="btn icon small ghost" type="submit" aria-label='@L.T("Odhlásit")' title="@L.T("Odhlásit") @context.User.Identity?.Name"><Icon Name="log-out" /></button>
+                </form>
+            </AuthorizeView>
+        }
+        else
+        {
         <select id="ex-language" aria-label='@L.T("Jazyk")'>
             @foreach ((string id, string name) in L.Available)
             {
                 <option value="@id" selected="@(id == L.Language)">@name</option>
             }
         </select>
+        }
     </header>
 
     <main class="ex-body">
@@ -42,15 +56,22 @@
         {
             <section class="ex-panel" aria-label="@side">
                 <form class="ex-path">
-                    <button class="btn small ghost ex-places" type="button" aria-haspopup="menu" aria-expanded="false" title='@L.T("Disky, připnuté složky a servery")'>@L.T("Disky")<Icon Name="chevron-down" /></button>
+                    <button class="btn small ghost ex-places" type="button" aria-haspopup="menu" aria-expanded="false" title="@(Shared ? L.T("Připnuté složky a servery") : L.T("Disky, připnuté složky a servery"))">@(Shared ? L.T("Servery") : L.T("Disky"))<Icon Name="chevron-down" /></button>
                     <button class="btn icon small ghost" type="button" data-up aria-label='@L.T("O složku výš")' title='@L.T("O složku výš (Backspace)")'><Icon Name="arrow-up" /></button>
                     <nav class="ex-crumbs" aria-label='@L.T("Cesta")'><ol></ol></nav>
-                    <input type="text" name="path" hidden aria-label='@L.T("Cesta")' spellcheck="false" autocomplete="off" placeholder='@L.T(@"D:\Data nebo \\server\sdílení")' />
+                    <input type="text" name="path" hidden aria-label='@L.T("Cesta")' spellcheck="false" autocomplete="off" placeholder="@(Shared ? null : L.T(@"D:\Data nebo \\server\sdílení"))" />
                     <button class="btn icon small ghost" type="button" data-disconnect hidden aria-label='@L.T("Odpojit server")' title='@L.T("Odpojit server")'><Icon Name="log-out" /></button>
                     <button class="btn icon small ghost" type="button" data-pin aria-haspopup="menu" aria-expanded="false" aria-label='@L.T("Připnout složku")' title='@L.T("Připnout složku")'><Icon Name="pin" /></button>
                     <button class="btn icon small ghost" type="button" data-refresh aria-label='@L.T("Načíst znovu")' title='@L.T("Načíst znovu (Ctrl+R)")'><Icon Name="refresh-cw" /></button>
                 </form>
                 <div class="alert err ex-error" role="alert" hidden></div>
+                @if (Shared)
+                {
+                <div class="ex-empty" hidden>
+                    <p>@L.T("Vyber server ve stromu, nebo přidej nový.")</p>
+                    <button class="btn primary" type="button"><Icon Name="plus" />@L.T("Nové připojení…")</button>
+                </div>
+                }
                 <div class="ex-head">
                     <button type="button" data-sort="name">@L.T("Název")</button>
                     <button type="button" data-sort="size">@L.T("Velikost")</button>
@@ -71,6 +92,8 @@
     <div class="ex-jobs" aria-label='@L.T("Úlohy")' role="region"></div>
     <div class="sr-only" role="status" id="ex-live"></div>
 
+    @if (!Shared)
+    {
     <section class="ex-shell" aria-label='@L.T("Příkazová řádka")'>
         <div class="ex-output" hidden>
             <div role="region" tabindex="0" aria-label='@L.T("Výstup příkazů")'></div>
@@ -89,6 +112,7 @@
             <button class="btn small" type="button" data-stop hidden>@L.T("Zastavit")</button>
         </form>
     </section>
+    }
 
     <footer class="ex-commands">
         <button class="btn small" type="button" data-command="rename"><kbd>F2</kbd><Icon Name="pencil" />@L.T("Přejmenovat")</button>
@@ -103,5 +127,8 @@
 <script type="module" src="@Assets["js/explorer.js"]"></script>
 
 @code {
+    /// <summary>Na serveru jen přidané servery: bez disků, Gitu a příkazové řádky.</summary>
+    private bool Shared => Places is ServerPlaces;
+
     private static readonly string Version = typeof(Explorer).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+')[0];
 }

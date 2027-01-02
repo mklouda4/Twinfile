@@ -87,6 +87,20 @@ public class FtpTests
         Assert.True(server.Files.ContainsKey("/cil/dulezite.txt"));
     }
 
+    /// <summary>Knihovna taková jména jinak odmítá jako pokus o podstrčení příkazu.</summary>
+    [Fact]
+    public async Task Name_may_look_like_an_encoded_address()
+    {
+        using FakeFtp server = new();
+        await using FtpFileSystem fs = await ConnectAsync(server);
+
+        await fs.WriteAsync("/a%20b 100%25.txt", Content("ahoj"), null);
+
+        Assert.Equal("ahoj", await ReadAsync(fs, "/a%20b 100%25.txt"));
+        await Assert.ThrowsAsync<IOException>(() => fs.OpenReadAsync("/a\r\nDELE /a%20b 100%25.txt"));
+        Assert.Equal(["/a%20b 100%25.txt"], server.Files.Keys);
+    }
+
     [Fact]
     public async Task Interrupted_transfer_is_an_error()
     {

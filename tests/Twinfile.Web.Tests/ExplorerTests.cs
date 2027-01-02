@@ -509,7 +509,7 @@ public sealed class ExplorerTests : IDisposable
         Assert.Equal(["a"], view.GetProperty("pinned").EnumerateArray().Select(f => f.GetProperty("name").GetString()));
         Assert.Equal(["Domov", "Firma"], view.GetProperty("sections").EnumerateArray().Select(f => f.GetProperty("name").GetString()));
         // Nové spuštění webu čte ze souboru.
-        SidebarView again = new Sidebar(_host.Services.GetRequiredService<IConfiguration>()).View();
+        SidebarView again = new Sidebar(_host.Services.GetRequiredService<IConfiguration>(), new Passwords(), shared: false).View();
         Assert.Equal(_t["b"], again.Sections[1].Folders.Single().Path);
 
         await Post("sidebar/section/remove", new { name = "Firma" });

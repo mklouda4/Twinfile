@@ -12,7 +12,7 @@ Zdrojáky byly 26. 12. 2026 obnoveny dekompilací z publishe `Twinfile-win-x64.z
 
 ## Struktura
 - `src/Twinfile.Core` – souborové systémy (lokální, ZIP, TAR, SFTP, FTP/FTPS, SMB, S3), kopírování, porovnání, Git, štítky, jazyky
-- `src/Twinfile.Web` – Blazor vykreslený na serveru bez trvalého spojení. Na serveru jen pro čtení a k souborům jen přes `SharedFolder`, který hlídá `..` a odkazy. `Explorer/` je správce celého disku a zapíná se jen s `LocalOnly` v Development (klíč a vlastní jméno `….localhost` z `web.ps1`); na serveru se nesmí dát zapnout. Skripty jsou moduly ve `wwwroot/js` (`ui.js` společné), texty v nich `t("…")` se stejným `en.json`; chybějící překlad hlídá test. UI stojí na DesignSystem (`wwwroot/css/ds` needitovat).
+- `src/Twinfile.Web` – Blazor vykreslený na serveru bez trvalého spojení. Správce v `Explorer/` je společný, místa mu dává `Places`. Na serveru (`ServerPlaces`) otevře jen přidané servery, nikdy disk kontejneru: nesmí tam projít SMB (to je `LocalFileSystem`) ani cesta k souboru s klíčem. Hesla k serverům šifruje `Passwords` (Windows, na serveru klíč z `/keys`). Disky, příkazová řádka a Git (`LocalPlaces`) se zapínají jen s `LocalOnly` v Development (klíč a vlastní jméno `….localhost` z `web.ps1`); na serveru se nesmí dát zapnout. Skripty jsou moduly ve `wwwroot/js` (`ui.js` společné), texty v nich `t("…")` se stejným `en.json`; chybějící překlad hlídá test. UI stojí na DesignSystem (`wwwroot/css/ds` needitovat).
 - `src/Twinfile` – UI: `Views`, `Controls`, `ViewModels`, `Services`
 
 Texty v UI jsou česky přímo v kódu (`L.T("…")`, v XAML `{s:T '…'}`), anglický překlad je v `src/Twinfile.Core/Languages/en.json`.

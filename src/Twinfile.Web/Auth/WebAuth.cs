@@ -92,6 +92,16 @@ public static class WebAuth
             o.Scope.Add("profile");
             o.CorrelationCookie.SameSite = SameSiteMode.Lax;
             o.NonceCookie.SameSite = SameSiteMode.Lax;
+            o.Events.OnRedirectToIdentityProvider = context =>
+            {
+                // Skript stránky se na přihlášení přesměrovat nedá, potřebuje poznat, že vypršelo.
+                if (context.Request.Path.StartsWithSegments("/api"))
+                {
+                    context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                    context.HandleResponse();
+                }
+                return Task.CompletedTask;
+            };
             o.Events.OnRemoteFailure = context =>
             {
                 context.HttpContext.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("Twinfile.Web.Auth")

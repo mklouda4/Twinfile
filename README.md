@@ -94,7 +94,7 @@ Ve složce `publish` vznikne `Twinfile.exe` a vedle něj web: složka `web`, `we
 
 ## Webové rozhraní
 
-`Twinfile Web.cmd` (nebo `./web.ps1`) otevře v prohlížeči správce souborů se dvěma panely nad celým počítačem, síťovými sdíleními i servery SFTP, FTP a S3. Má strom s připnutými složkami, nahrávání, stahování a porovnání složek i souborů. Dostane se k němu jen ten, kdo ho spustil. `./web.ps1 -Install` ve vydané verzi ho spouští na pozadí po přihlášení. Na serveru je web zatím jen pro čtení: procházení, náhled, stahování a porovnání vyjmenovaných složek. Nastavení a zabezpečení popisuje [docs/web.md](docs/web.md).
+`Twinfile Web.cmd` (nebo `./web.ps1`) otevře v prohlížeči správce souborů se dvěma panely nad celým počítačem, síťovými sdíleními i servery SFTP, FTP a S3. Má strom s připnutými složkami, nahrávání, stahování a porovnání složek i souborů. Dostane se k němu jen ten, kdo ho spustil. `./web.ps1 -Install` ve vydané verzi ho spouští na pozadí po přihlášení. Na serveru běží stejný správce v Dockeru s přihlášením, ale jen nad servery SFTP, FTP a S3, které si v něm přidáš. Nastavení a zabezpečení popisuje [docs/web.md](docs/web.md).
 
 ## Výchozí zkratky
 
@@ -129,7 +129,7 @@ Zkratky jdou změnit v Nastavení.
 | `src/Twinfile.Web` | webové rozhraní |
 | `tests/Twinfile.Core.Tests` | testy jádra: kopírování, přesun, mazání, ZIP, synchronizace |
 | `tests/Twinfile.App.Tests` | testy aplikace |
-| `tests/Twinfile.Web.Tests` | testy webu: přihlášení, povolené složky, stahování; všechny testy spouští `dotnet test` |
+| `tests/Twinfile.Web.Tests` | testy webu: přihlášení, servery a práce se soubory; všechny testy spouští `dotnet test` |
 
 Nastavení a štítky se ukládají do `%APPDATA%\Twinfile`, nebo do složky z proměnné prostředí `TWINFILE_DATA`. Hesla k serverům jdou uložit jen na Windows a šifrují se pro aktuální účet (DPAPI).
 
@@ -137,7 +137,7 @@ Nastavení a štítky se ukládají do `%APPDATA%\Twinfile`, nebo do složky z p
 
 ## Plánováno
 
-- [Nasazení webu na server](docs/web.md) (Docker) a zápis v tomto režimu; na vlastním počítači už web nahrává i zapisuje
+- Vyzkoušet připojení [webu na serveru](docs/web.md) ke skutečnému NASu, koš na serverech a navazování přerušeného nahrávání
 
 ## Stav
 
