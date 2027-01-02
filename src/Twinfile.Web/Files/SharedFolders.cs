@@ -17,9 +17,13 @@ public sealed class SharedFolders
     public SharedFolders(IConfiguration configuration, bool allowEmpty = false)
     {
         FolderOptions[] options = configuration.GetSection("Folders").Get<FolderOptions[]>() ?? [];
+        if (options.Length == 0 && configuration["FoldersRoot"] is { Length: > 0 } root)
+        {
+            options = Inside(root);
+        }
         if (options.Length == 0 && !allowEmpty)
         {
-            throw new InvalidOperationException("V nastavení chybí Folders, tedy seznam složek, které má web zpřístupnit.");
+            throw new InvalidOperationException("Není co zpřístupnit: v nastavení chybí Folders a složka FoldersRoot není zadaná nebo je prázdná.");
         }
         if (options.FirstOrDefault(o => string.IsNullOrWhiteSpace(o.Name) || o.Name.Contains('/') || !System.IO.Path.IsPathFullyQualified(o.Path)) is { } wrong)
         {
@@ -30,6 +34,19 @@ public sealed class SharedFolders
     }
 
     public IReadOnlyList<SharedFolder> All { get; }
+
+    /// <summary>Každá viditelná podsložka je jedna povolená složka, takže se jejich jména nemusí nikde vypisovat.</summary>
+    private static FolderOptions[] Inside(string root)
+    {
+        if (!System.IO.Path.IsPathFullyQualified(root) || !Directory.Exists(root))
+        {
+            throw new InvalidOperationException("FoldersRoot musí být úplná cesta k existující složce.");
+        }
+        return [.. new DirectoryInfo(root).EnumerateDirectories()
+            .Where(d => !d.Name.StartsWith('.') && d.LinkTarget == null)
+            .OrderBy(d => d.Name, StringComparer.CurrentCultureIgnoreCase)
+            .Select(d => new FolderOptions { Name = d.Name, Path = d.FullName })];
+    }
 
     public SharedFolder Get(string? name) =>
         name != null && _byName.TryGetValue(name, out SharedFolder? folder) ? folder : throw new NotAvailableException();

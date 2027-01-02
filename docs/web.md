@@ -60,6 +60,7 @@ Tahle část se zapne jen v prostředí Development s `LocalOnly=true`. Na serve
 | Proměnná prostředí | Význam |
 |---|---|
 | `Folders__0__Name`, `Folders__0__Path` | jméno a úplná cesta povolené složky, další mají číslo 1, 2… |
+| `FoldersRoot` | místo seznamu: zpřístupní každou podsložku téhle složky pod jejím jménem. Platí, jen když `Folders` chybí. Skryté složky a odkazy vynechá, nové najde po restartu |
 | `Authly__Authority` | adresa Authly přesně včetně koncového lomítka |
 | `Authly__ClientId`, `Authly__ClientSecret` | klient z Authly; tajemství nepatří do repozitáře |
 | `Authly__Role` | požadovaná role, výchozí je `admin` |
@@ -68,6 +69,8 @@ Tahle část se zapne jen v prostředí Development s `LocalOnly=true`. Na serve
 V Authly se založí klient typu Confidential se zapnutým PKCE a návratovou adresou `https://<adresa>/signin-oidc`. Bez nastaveného přihlášení se web nespustí.
 
     docker build -f src/Twinfile.Web/Dockerfile -t twinfile-web .
+
+Hotový obraz `ghcr.io/mklouda4/twinfile` vydává `release.yml` s každou verzí. Stack pro Portainer je v `docker-compose.portainer.yml`, vlastní cesty, adresy a tajemství se zadávají jen v Portaineru.
 
 Kontejner poslouchá na portu 8080. Složky se připojují jen pro čtení (`:ro`) a svazek `/keys` drží klíče k přihlašovací cookie.
 

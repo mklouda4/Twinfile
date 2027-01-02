@@ -19,6 +19,8 @@ jobs:
   release:
     runs-on: windows-latest
     timeout-minutes: 30
+    outputs:
+      version: ${{ steps.release.outputs.version }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -40,11 +42,13 @@ jobs:
         run: ./installer/test.ps1
 
       - name: Vydání
+        id: release
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           $version = (Get-Item publish/Twinfile.exe).VersionInfo.ProductVersion -replace '\+.*'
+          "version=$version" >> $env:GITHUB_OUTPUT
           gh release view "v$version" *> $null
           if ($LASTEXITCODE -eq 0) { "Verze $version už je vydaná."; exit 0 }
           New-Item -ItemType Directory balik/web | Out-Null
@@ -53,3 +57,31 @@ jobs:
           Compress-Archive balik/* "Twinfile-web-$version.zip"
           gh release create "v$version" publish/Twinfile-setup.exe publish/Twinfile.exe "Twinfile-web-$version.zip" --target $env:GITHUB_SHA --title "Twinfile $version" --notes-file notes.md
           if ($LASTEXITCODE -ne 0) { throw 'Vydání se nepovedlo.' }
+
+  # Obraz webu pro server, až když prošly testy a verze je vydaná.
+  docker:
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: src/Twinfile.Web/Dockerfile
+          push: true
+          build-args: VERSION=${{ needs.release.outputs.version }}
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          tags: |
+            ghcr.io/mklouda4/twinfile:${{ needs.release.outputs.version }}
+            ghcr.io/mklouda4/twinfile:latest

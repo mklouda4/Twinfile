@@ -1,0 +1,32 @@
+# Stack pro Portainer. Hodnoty ${…} se vyplní v Portaineru v části Environment variables, sem nepatří.
+services:
+  twinfile:
+    image: ghcr.io/mklouda4/twinfile:${TWINFILE_VERSION:-latest}
+    container_name: twinfile
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      # Složka na hostiteli, každá její podsložka bude na webu. Jen pro čtení.
+      - ${FOLDERS_PATH:?chybí}:/data:ro
+      - keys:/keys
+    environment:
+      TZ: Europe/Prague
+      FoldersRoot: /data
+      # Adresa Authly včetně koncového lomítka.
+      Authly__Authority: ${AUTHLY_AUTHORITY:?chybí}
+      Authly__ClientId: ${AUTHLY_CLIENT_ID:?chybí}
+      Authly__ClientSecret: ${AUTHLY_CLIENT_SECRET:?chybí}
+      Authly__Role: ${AUTHLY_ROLE:-admin}
+      # Adresa Traefiku s /32 na konci, jen té se věří hlavičky X-Forwarded-*.
+      Proxy__Networks__0: ${TRAEFIK_NETWORK:?chybí}
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  keys:

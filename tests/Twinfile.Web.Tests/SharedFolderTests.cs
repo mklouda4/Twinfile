@@ -1,4 +1,5 @@
 using System.Text;
+using Microsoft.Extensions.Configuration;
 using Twinfile.Core.Compare;
 using Twinfile.Core.FileSystems;
 using Twinfile.Core.Tests;
@@ -123,6 +124,24 @@ public sealed class SharedFolderTests : IDisposable
         Assert.True((await Preview.ReadAsync(new MemoryStream([1, 0, 2]), 0, default)).IsBinary);
         Assert.Equal("", (await Preview.ReadAsync(new MemoryStream(), 5, default)).Text);
     }
+
+    [Fact]
+    public void Root_shares_visible_subfolders_but_not_links()
+    {
+        _t.Write("kořen/b/x.txt", "x");
+        _t.Write("kořen/a/x.txt", "x");
+        _t.Write("kořen/.skrytá/x.txt", "x");
+        _t.Write("kořen/soubor.txt", "x");
+        _t.Link("kořen/ven", "tajná");
+
+        Assert.Equal(["a", "b"], Shared(("FoldersRoot", _t["kořen"])).All.Select(f => f.Name));
+        Assert.Equal(["data"], Shared(("FoldersRoot", _t["kořen"]), ("Folders:0:Name", "data"), ("Folders:0:Path", _t["povolená"])).All.Select(f => f.Name));
+        Assert.Throws<InvalidOperationException>(() => Shared(("FoldersRoot", _t["povolená/pod"])));
+        Assert.Throws<InvalidOperationException>(() => Shared(("FoldersRoot", _t["chybí"])));
+    }
+
+    private static SharedFolders Shared(params (string Key, string Value)[] settings) =>
+        new(new ConfigurationBuilder().AddInMemoryCollection(settings.Select(s => KeyValuePair.Create(s.Key, (string?)s.Value))).Build());
 
     private async Task<string> ReadAsync(string path)
     {
